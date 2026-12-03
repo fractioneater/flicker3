@@ -16,6 +16,7 @@ import type;
 import std;
 
 #define VISIT accept(*this)
+#define ARENA (host_.type_arena())
 
 struct ScopeFrame {
   /**
@@ -122,8 +123,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   }
 
   struct OverloadResult {
-    enum class Kind { CREATE, UPDATE, ALREADY_HANDLED } kind {Kind::ALREADY_HANDLED};
+    enum class Kind { CREATE, UPDATE, ALREADY_HANDLED };
 
+    Kind kind {Kind::ALREADY_HANDLED};
     TypeId new_type {};
   };
 
@@ -131,7 +133,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // Lots of work just for a little overloading.
     if (existing_type) {                        // If there's an object with this name...
       if (const TypeId type {*existing_type}) { // And its type is valid...
-        const SemanticType& it {host_.type_arena().at(type)};
+        const SemanticType& it {ARENA.at(type)};
         if (std::holds_alternative<OverloadSet>(it)) {
           // Symbol found and is an overload.
           const OverloadSet& current {std::get<OverloadSet>(it)};
@@ -140,7 +142,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
           } else {
             OverloadSet updated {current};
             updated.add(sig_id);
-            const TypeId new_set {host_.type_arena().add(std::move(updated))};
+            const TypeId new_set {ARENA.add(std::move(updated))};
             return {OverloadResult::Kind::UPDATE, new_set};
           }
         } else {
@@ -166,7 +168,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter) {
       add_type_safe(
         *param_iter,
-        host_.type_arena().add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
+        ARENA.add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
       );
     }
 
@@ -189,7 +191,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // Function body
     stmt.body->VISIT;
     for (const auto& [ret , where] : functions_.back().returns) {
-      if (return_type.has_value() && ret != return_type)
+      if (return_type.has_value() && ret && ret != return_type)
         report_error("Return type mismatch", where + 1);
     }
 
@@ -203,7 +205,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
     // Define the function signature and attempt to overload it.
     const Function signature {param_types, return_type.value_or(host_.core_types().unit_t)};
-    const TypeId sig_id {host_.type_arena().add(signature)};
+    const TypeId sig_id {ARENA.add(signature)};
     const std::string name {stmt.identifier->src_string};
     const auto found {find_object(name)};
     const auto [result, new_type] {overload(stmt.identifier, sig_id, name, found ? found->declared_type : std::optional<TypeId> {})};
@@ -214,7 +216,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       // Symbol does not exist; create a new overload set.
       add_object_safe(
         stmt.identifier,
-        {false, host_.type_arena().add(OverloadSet {name, {sig_id}})}
+        {false, ARENA.add(OverloadSet {name, {sig_id}})}
       );
     }
   }
@@ -236,7 +238,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     functions_.emplace_back();
     stmt.body->VISIT;
     for (const auto& [ret , where] : functions_.back().returns) {
-      if (return_type.has_value() && ret != return_type)
+      if (return_type.has_value() && ret && ret != return_type)
         report_error("Return type mismatch", where + 1);
     }
     if (!return_type) return_type = host_.core_types().any_t; // TODO + TODO (see function).
@@ -260,25 +262,97 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       if (rule_return_type == MethodRule::ReturnRestriction::BOOL && sig.return_type != host_.core_types().bool_t)
         report_error("Method must return a Bool", stmt.identifier);
       else if (rule_return_type == MethodRule::ReturnRestriction::THIS && sig.return_type != *current_class())
-        report_error(std::format("Method must return the current class type ('{}')", host_.type_arena().to_string(*current_class())), stmt.identifier);
+        report_error(std::format("Method must return the current class type ('{}')", ARENA.to_string(*current_class())), stmt.identifier);
     } else return;
 
-    const TypeId sig_id {host_.type_arena().add(sig)};
-    const auto [result, new_type] {overload(stmt.identifier, sig_id, rule_name, host_.type_arena().member_type(*current_class(), rule_name))};
+    const TypeId sig_id {ARENA.add(sig)};
+    const auto [result, new_type] {overload(stmt.identifier, sig_id, rule_name, ARENA.member_type(*current_class(), rule_name))};
 
     if (result == OverloadResult::Kind::UPDATE) {
-      host_.type_arena().edit_member_type(*current_class(), rule_name, new_type);
+      ARENA.edit_member_type(*current_class(), rule_name, new_type);
     } else if (result == OverloadResult::Kind::CREATE) {
       // Doesn't exist yet. Create a temporary scope, then put it into the class.
       begin_scope();
-      add_object_safe(stmt.identifier, {false, host_.type_arena().add(OverloadSet {rule_name, {sig_id}})});
+      add_object_safe(stmt.identifier, {false, ARENA.add(OverloadSet {rule_name, {sig_id}})});
       store_scope_as_members();
     }
   }
 
+  /**
+   * Checks if a parameter list fits a signature (that each param is a subtype of what it should be).
+   * @param expected Desired/valid parameter signature
+   * @param actual Parameter signature given
+   * @return How many levels up the type hierarchy the parameters are in total, or nullopt if the lengths are mismatched
+   */
+  [[nodiscard]] std::optional<int> supertype_match(const std::vector<TypeId>& expected, const std::vector<TypeId>& actual) const {
+    if (expected.size() != actual.size()) return std::nullopt;
+    int levels_removed {0};
+    for (int i {0}; i < expected.size(); ++i)
+      if (const auto l {ARENA.is_supertype(actual[i], expected[i])})
+        levels_removed += *l;
+      else return std::nullopt;
+    return levels_removed;
+  }
+
+  /**
+   * Scans parameter list options to report the best error possible in case of a mismatch.
+   * This function is going to do a lot of work.
+   * @param argument_description For the error message: "{} arguments do not match..."
+   * @param valid_signatures Everything that could work as a parameter signature—what to check against
+   * @param found_signature Signature being checked
+   * @param where Token for error reporting location
+   */
+  void check_parameter_lists_match(
+    std::string_view argument_description, std::vector<std::vector<TypeId>>& valid_signatures, const std::vector<TypeId>& found_signature, const Token* where
+  ) {
+    const auto found_size {found_signature.size()};
+
+    // Sort valid signatures by closeness of param size.
+    std::ranges::sort(
+      valid_signatures, [&](const std::vector<TypeId>& a, const std::vector<TypeId>& b) {
+        return std::abs(static_cast<int>(a.size() - found_size)) < std::abs(static_cast<int>(b.size() - found_size));
+      }
+    );
+
+    std::vector<std::string> option_strings {};
+    std::vector<std::pair<std::vector<TypeId>, int>> matches {};
+    for (const auto& sig : valid_signatures) {
+      // String representation for error reporting.
+      std::string option_pattern {"("};
+      for (int i {0}; i < sig.size(); ++i) {
+        if (i > 0) option_pattern += ", ";
+        option_pattern += ARENA.to_string(sig[i]);
+      }
+      option_pattern += ')';
+      option_strings.emplace_back(option_pattern);
+
+      if (const std::optional distance {supertype_match(sig, found_signature)})
+        matches.emplace_back(sig, *distance);
+    }
+
+    if (!matches.empty()) {
+      if (matches.size() == 1) return;
+
+      std::ranges::sort(
+        matches, [&](const std::pair<std::vector<TypeId>, int>& a, const std::pair<std::vector<TypeId>, int>& b) { return a.second < b.second; }
+      );
+      // If two options are equal candidates, there's a problem.
+      if (matches.front().second == std::next(matches.begin())->second)
+        report_error("Ambiguous signature", nullptr); // TODO: Where?
+
+      return;
+    }
+
+    const Diagnostic context {
+      std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
+      Diagnostic::NOTE
+    };
+    report_error(std::format("{} arguments do not match any valid parameter signatures", argument_description), where, Diagnostic::ERROR, &context);
+  }
+
   void visit_class_stmt(const Statements::Class& stmt) override {
     // Create the class type, but we won't define it in the scope yet.
-    const TypeId t {host_.type_arena().new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
+    const TypeId t {ARENA.new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
 
     ScopeFrame& class_containing_scope {scopes_.back()};
     begin_scope();
@@ -288,41 +362,87 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter)
       add_type_safe(
         *param_iter,
-        host_.type_arena().add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
+        ARENA.add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
       );
 
+    std::vector<TypeId> params {};
     std::vector<std::pair<const Token*, ObjectSymbol>> ctor_only_params {};
     for (const auto& [identifier, param_type, modifier] : stmt.constructor_params) {
+      const TypeId semantic_param_type {resolve_syntactic_type(param_type)};
+      params.emplace_back(semantic_param_type);
       if (modifier == Param::NONE) {
         // Put it in the scope that only superclass initializers and init block can access.
-        ctor_only_params.emplace_back(identifier, ObjectSymbol {true, resolve_syntactic_type(param_type)});
+        ctor_only_params.emplace_back(identifier, ObjectSymbol {true, semantic_param_type});
       } else {
         // Put it in the class scope as a field.
-        add_object_safe(identifier, {modifier == Param::VAR, resolve_syntactic_type(param_type)});
+        add_object_safe(identifier, {modifier == Param::VAR, semantic_param_type});
       }
     }
-    // TODO FIRST: Store constructor in class in arena
+    ARENA.define_constructor(t, std::move(params));
 
     // Superclass initializers may use constructor-only params (without var or val prefix), so we open a temporary scope and toss them in.
     begin_scope();
     for (const auto& [token, symbol] : ctor_only_params) add_object_safe(token, symbol);
-
     // Find supertypes.
     std::vector<TypeId> supertypes {};
-    for (const auto& [syntactic_t, args] : stmt.supertypes) {
+    for (const auto& [where, syntactic_t, args] : stmt.supertypes) {
       for (const auto& arg : args) arg->VISIT;
-      if (const auto semantic_t {resolve_syntactic_type(syntactic_t)})
-        // TODO SECOND: With constructors stored in the arena validate superclass constructors and type params
+      if (auto semantic_t {resolve_syntactic_type(syntactic_t)}) {
+        // Validate superclass constructor and type params.
+        std::vector<TypeId> arg_types(args.size());
+        std::ranges::transform(args, std::begin(arg_types), [](const ExprNode& arg) { return arg->type; });
+        if (!semantic_t) continue;
+
+        int actual_type_param_count {0};
+        const SemanticType* arena_type {&ARENA.at(semantic_t)};
+        if (std::holds_alternative<Applied>(*arena_type)) {
+          const auto& [base, args_] {std::get<Applied>(*arena_type)};
+          actual_type_param_count = static_cast<int>(args_.size());
+          arena_type              = &ARENA.at(base);
+        }
+
+        if (!std::holds_alternative<Named>(*arena_type)) {
+          report_error("Supertype must be a class (a named type)", where);
+          continue;
+        }
+
+        const auto& [super_name, expected_type_param_count, constructor] {std::get<Named>(*arena_type)};
+        // Possible error #1: mismatch in type parameters.
+        if (actual_type_param_count != expected_type_param_count) {
+          // All this for helpful error messages.
+          std::string blah {" of"};
+          blah.reserve(2 * expected_type_param_count);
+          for (int i {0}; i < expected_type_param_count; ++i) {
+            blah += ' ';
+            blah += static_cast<char>(65 + i);
+          }
+          Diagnostic context {
+            std::format("Expecting something like this: 'is {}{}'", super_name, expected_type_param_count > 0 ? blah : ""),
+            Diagnostic::NOTE
+          };
+          report_error(
+            std::format(
+              "Supertype constructor for '{}' requires {} type parameter{} (found {})", super_name, expected_type_param_count,
+              expected_type_param_count == 1 ? "" : "s", actual_type_param_count
+            ),
+            where, Diagnostic::ERROR, &context
+          );
+        }
+        // Possible error #2: mismatch in constructor parameters.
+        std::vector<std::vector<TypeId>> valid_signatures {constructor};
+        check_parameter_lists_match("Superclass constructor", valid_signatures, arg_types, where);
+
         supertypes.emplace_back(semantic_t);
-      else report_error(std::format("Unresolved reference to type '{}'", syntactic_t->to_string()), nullptr); // TODO: Where?
+        // TODO: Add supertype members to class_scope.
+      } else report_error(std::format("Unresolved reference to type '{}'", syntactic_t->to_string()), where);
     }
     end_scope(); // End the temp scope for constructor-only params.
 
-    // TODO THIRD: Fix this somehow: currently, String isn't a subclass of Sequence because it's a subclass of "Sequence of Char" instead.
+    // TODO THIRD: Fix this somehow: Currently, String isn't a subclass of Sequence because it's a subclass of "Sequence of Char" instead.
 
     // And if it doesn't have something else to link it to Any, we'll fix that.
     if (supertypes.empty() && t != host_.core_types().any_t) supertypes.emplace_back(host_.core_types().any_t);
-    host_.type_arena().define_supertypes(t, std::move(supertypes));
+    ARENA.define_supertypes(t, std::move(supertypes));
 
     // Now it's time to define the class name so it can be used inside itself.
     add_type_safe(stmt.identifier, t);
@@ -450,8 +570,8 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     loops_.emplace_back(stmt.label);
 
     stmt.iterator->VISIT;
-    if (stmt.iterator->type && !host_.type_arena().is_supertype(stmt.iterator->type, host_.core_types().sequence_t))
-      report_error(std::format("'{}' is not iterable (is not a subtype of Sequence)", host_.type_arena().to_string(stmt.iterator->type)), stmt.iter_var);
+    if (stmt.iterator->type && !ARENA.is_supertype(stmt.iterator->type, host_.core_types().sequence_t))
+      report_error(std::format("'{}' is not iterable (is not a subtype of Sequence)", ARENA.to_string(stmt.iterator->type)), stmt.iter_var);
     else return;
 
     add_object_safe(stmt.iter_var, {false, TypeId {}}); // TODO: Type of the iter var is the type param of iterator.
@@ -504,11 +624,11 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     expr.left->VISIT;
     expr.right->VISIT;
     if (expr.left->type) {
-      const TypeId return_type {host_.type_arena().method_return_type(expr.left->type, expr.fn_name, {expr.right->type})};
+      const TypeId return_type {ARENA.method_return_type(expr.left->type, expr.fn_name, {expr.right->type})};
       expr.type = return_type;
       if (!return_type)
         report_error(
-          std::format("'{}' does not implement '{}'", host_.type_arena().to_string(expr.left->type), expr.fn_name), expr.op
+          std::format("'{}' does not implement '{}'", ARENA.to_string(expr.left->type), expr.fn_name), expr.op
         );
     }
   }
@@ -527,10 +647,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       const ExprNode right {expr.expressions[i + 1]};
       const auto& [where, fn] {expr.fn_names[i]};
       if (left->type) {
-        if (const TypeId return_type {host_.type_arena().method_return_type(left->type, fn, {right->type})}; !return_type) {
+        if (const TypeId return_type {ARENA.method_return_type(left->type, fn, {right->type})}; !return_type) {
           // All comparison methods must return a bool. We only use method_return_type to make sure it exists. ^^^ Important part.
           report_error(
-            std::format("'{}' does not implement '{}'", host_.type_arena().to_string(left->type), fn), where
+            std::format("'{}' does not implement '{}'", ARENA.to_string(left->type), fn), where
           );
         }
       }
@@ -554,17 +674,59 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   }
 
   void visit_assignment_expr(const Expressions::Assignment& expr) override {} // TODO: Not implemented
-  void visit_call_expr(const Expressions::Call& expr) override {}             // TODO: Not implemented
-  void visit_subscript_expr(const Expressions::Subscript& expr) override {}   // TODO: Not implemented
+
+  void visit_call_expr(const Expressions::Call& expr) override {
+    expr.object->VISIT;
+    std::vector<TypeId> arg_types {};
+    arg_types.reserve(expr.arguments.size());
+    for (const auto& arg : expr.arguments) {
+      arg->VISIT;
+      arg_types.emplace_back(arg->type);
+    }
+    if (!expr.object->type) return;
+
+    const auto& t {ARENA.at(expr.object->type)};
+    if (std::holds_alternative<Function>(t)) {
+      // If the object is a basic function...
+      const auto& [params, return_type] {std::get<Function>(t)};
+
+      // This function, supertype_match, returns a distance number but that doesn't matter unless we have an overload.
+      if (supertype_match(params, arg_types).has_value()) {
+        expr.type = return_type;
+      } else {
+        report_error(
+          "Function does not accept these arguments", nullptr // TODO: Where?
+        );
+        expr.type = TypeId {};
+      }
+    } else if (std::holds_alternative<OverloadSet>(t)) {
+      // But chances are, it's not a basic function, it's an overload set.
+      const auto& [name, overloads] {std::get<OverloadSet>(t)};
+      std::vector<std::vector<TypeId>> overload_parameters {};
+      // Map each overload set into its parameter list.
+      std::ranges::transform(
+        overloads, std::back_inserter(overload_parameters), [this](const TypeId& it) {
+          if (!it) return std::vector<TypeId> {};
+          const auto& func_overload {ARENA.at(it)};
+          return std::get<Function>(func_overload).params;
+        }
+      );
+
+      check_parameter_lists_match("Function", overload_parameters, arg_types, nullptr);
+      expr.type = host_.core_types().any_t; // TODO: Keep track of overloads' return types and store the return type of the closest match.
+    }
+  }
+
+  void visit_subscript_expr(const Expressions::Subscript& expr) override {} // TODO: Not implemented
 
   void visit_member_expr(const Expressions::Member& expr) override {
     expr.object->VISIT;
     const std::string member_name {expr.member->src_string};
     if (!expr.object->type) return;
-    const std::optional type {host_.type_arena().member_type(expr.object->type, member_name)};
+    const std::optional type {ARENA.member_type(expr.object->type, member_name)};
     if (!type)
       report_error(
-        std::format("'{}' does not have member '{}'", host_.type_arena().to_string(expr.object->type), member_name), expr.member
+        std::format("'{}' does not have member '{}'", ARENA.to_string(expr.object->type), member_name), expr.member
       );
     expr.type = type.value_or(TypeId {});
   }
@@ -595,11 +757,11 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_unary_expr(const Expressions::Unary& expr) override {
     expr.expr->VISIT;
     if (expr.expr->type) {
-      const TypeId return_type {host_.type_arena().method_return_type(expr.expr->type, expr.fn_name, {})};
+      const TypeId return_type {ARENA.method_return_type(expr.expr->type, expr.fn_name, {})};
       expr.type = return_type;
       if (!return_type)
         report_error(
-          std::format("'{}' does not implement '{}'", host_.type_arena().to_string(expr.expr->type), expr.fn_name), expr.op
+          std::format("'{}' does not implement '{}'", ARENA.to_string(expr.expr->type), expr.fn_name), expr.op
         );
     }
   }
@@ -625,10 +787,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // Lambda body.
     expr.body->VISIT;
 
-    TypeId return_type {};
-    for (const auto& [ret , where] : functions_.back().returns) {
-      if (!return_type && ret) return_type = ret;
-      else if (ret && return_type != ret)
+    TypeId expected_return_type {};
+    for (const auto& [found_return_type , where] : functions_.back().returns) {
+      if (!expected_return_type && found_return_type) expected_return_type = found_return_type;
+      else if (found_return_type && expected_return_type != found_return_type)
         report_error("Return type mismatch", where + 1);
     }
 
@@ -638,7 +800,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     functions_.pop_back();
     end_scope();
 
-    expr.type = host_.type_arena().add(Function {param_types, return_type});
+    expr.type = ARENA.add(Function {param_types, expected_return_type});
   }
 
   void visit_grouping_expr(const Expressions::Grouping& expr) override {
@@ -651,19 +813,19 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_list_expr(const Expressions::List& expr) override {
     for (const auto& item : expr.items) item->VISIT;
     // Find superclass for all item types. TODO. (and warn if it's Any or Any?). Don't forget to pass it below.
-    expr.type = host_.type_arena().add(Applied {host_.core_types().list_t, {host_.core_types().any_t}});
+    expr.type = ARENA.add(Applied {host_.core_types().list_t, {host_.core_types().any_t}});
   }
 
   void visit_map_expr(const Expressions::Map& expr) override {
     // Keys are always strings, which makes this easier for us. Instead of Map of A B, we just have Map of A.
     for (const auto& item : expr.values) item->VISIT;
     // Find superclass for all item types. TODO. (and warn if it's Any or Any?). Don't forget to pass it below.
-    expr.type = host_.type_arena().add(Applied {host_.core_types().map_t, {host_.core_types().any_t}});
+    expr.type = ARENA.add(Applied {host_.core_types().map_t, {host_.core_types().any_t}});
   }
 
   void visit_number_expr(const Expressions::Number& expr) override { expr.type = host_.core_types().number_t; }
   void visit_boolean_expr(const Expressions::Boolean& expr) override { expr.type = host_.core_types().bool_t; }
-  void visit_nil_expr(const Expressions::Nil& expr) override { expr.type = host_.type_arena().add(Optional {host_.core_types().nothing_t}); }
+  void visit_nil_expr(const Expressions::Nil& expr) override { expr.type = ARENA.add(Optional {host_.core_types().nothing_t}); }
   void visit_char_expr(const Expressions::Char& expr) override { expr.type = host_.core_types().char_t; }
   void visit_string_expr(const Expressions::String& expr) override { expr.type = host_.core_types().string_t; }
 
@@ -740,17 +902,17 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         const TypeId base {resolve_syntactic_type(applied->constructor)};
         std::vector<TypeId> args {};
         for (const auto& arg : applied->args) args.emplace_back(resolve_syntactic_type(arg));
-        return host_.type_arena().add(Applied {base, args});
+        return ARENA.add(Applied {base, args});
       }
       case TypeKind::OPTIONAL: {
         const auto optional {std::dynamic_pointer_cast<OptionalType>(type)};
-        return host_.type_arena().add(Optional {resolve_syntactic_type(optional->inner)});
+        return ARENA.add(Optional {resolve_syntactic_type(optional->inner)});
       }
       case TypeKind::FUNCTION: {
         const auto function {std::dynamic_pointer_cast<FunctionType>(type)};
         std::vector<TypeId> params {};
         for (const auto& param : function->params) params.emplace_back(resolve_syntactic_type(param));
-        return host_.type_arena().add(Function {params, resolve_syntactic_type(function->return_type)});
+        return ARENA.add(Function {params, resolve_syntactic_type(function->return_type)});
       }
       case TypeKind::NAMESPACED: {
         const auto namespaced {std::dynamic_pointer_cast<NamespacedType>(type)};
@@ -789,7 +951,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
    */
   void store_scope_as_members() {
     if (const auto t {current_class()})
-      host_.type_arena().add_members(*t, std::move(scopes_.back().locals.objects), std::move(scopes_.back().locals.types));
+      ARENA.add_members(*t, std::move(scopes_.back().locals.objects), std::move(scopes_.back().locals.types));
     end_scope();
   }
 

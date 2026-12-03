@@ -1,34 +1,16 @@
-using "test/bagel2.fl"
+class Parent
+  init do pass
 
-class ColorHSL(var h: Number, var s: Number, var l: Number)
-  is Bool
+class ChildA
+  is Parent
 
-  init
-    print "color"
+class ChildB
+  is Parent
 
-  val name = "test color"
+fun carbohydrate(a: Parent)
+  print a
 
-  fun in(other: Number)
-    this.cree = 23
+fun g() -> ChildB
+  print 3
 
-  fun coat(other: Bool)
-    pass
-
-  fun ++(a: String)
-    pass
-
-  fun ++() -> ColorHSL = this
-
-var x: ColorHSL = ColorHSL(50, 90, 0.52)
-x.name
-
-each thing in x.name
-  print thing
-
-each t in x.jello
-  print t
-
-++x
-
-print bagel2::Fruitful::t
-print bagel2::Fruitful::Inner::g
+carbohydrate(g())

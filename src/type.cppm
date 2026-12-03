@@ -69,7 +69,7 @@ export struct AppliedType final : SyntacticType {
   [[nodiscard]] std::string args_to_string() const {
     std::string result {};
     for (const auto& arg : args) {
-      if (arg != args.front()) result += " ";
+      if (arg != args.front()) result += ' ';
       result += arg->to_string();
     }
     return result;
@@ -111,6 +111,7 @@ export struct NamespacedType final : SyntacticType {
     : namespace_path {std::move(namespace_path)}, name {std::move(name)}, where {token} {}
 
   [[nodiscard]] TypeKind kind() const override { return TypeKind::NAMESPACED; }
+
   [[nodiscard]] std::string to_string() const override {
     std::string result {};
     for (const auto& path_name : namespace_path) {
@@ -155,6 +156,7 @@ using TypeDefId = std::uint32_t;
 export struct Named {
   std::string name {}; // For hashing and error messages.
   int arity {0};       // In case this is a template type.
+  std::vector<TypeId> constructor {};
   bool operator==(const Named& other) const = default;
 };
 
@@ -207,8 +209,8 @@ struct std::hash<TypeId> {
   }
 };
 
-namespace TypeHash {
-  inline void hash_combine(std::size_t& seed, std::size_t h) noexcept {
+namespace {
+  void hash_combine(std::size_t& seed, std::size_t h) noexcept {
     seed ^= h + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
   }
 
@@ -225,7 +227,7 @@ namespace TypeHash {
     return seed;
   }
 
-  inline std::size_t hash_named(const Named& t) noexcept {
+  std::size_t hash_named(const Named& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 1u);
     hash_combine(seed, t.name);
@@ -233,7 +235,7 @@ namespace TypeHash {
     return seed;
   }
 
-  inline std::size_t hash_typeparam(const TypeParam& t) noexcept {
+  std::size_t hash_typeparam(const TypeParam& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 2u);
     hash_combine(seed, t.index);
@@ -241,14 +243,14 @@ namespace TypeHash {
     return seed;
   }
 
-  inline std::size_t hash_optional(const Optional& t) noexcept {
+  std::size_t hash_optional(const Optional& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 3u);
     hash_combine(seed, t.inner);
     return seed;
   }
 
-  inline std::size_t hash_function(const Function& t) noexcept {
+  std::size_t hash_function(const Function& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 4u);
     hash_combine(seed, hash_vec(t.params));
@@ -256,7 +258,7 @@ namespace TypeHash {
     return seed;
   }
 
-  inline std::size_t hash_overload_set(const OverloadSet& t) noexcept {
+  std::size_t hash_overload_set(const OverloadSet& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 5u);
     hash_combine(seed, t.name);
@@ -264,52 +266,52 @@ namespace TypeHash {
     return seed;
   }
 
-  inline std::size_t hash_applied(const Applied& t) noexcept {
+  std::size_t hash_applied(const Applied& t) noexcept {
     std::size_t seed {0};
     hash_combine(seed, 6u);
     hash_combine(seed, t.base);
     hash_combine(seed, hash_vec(t.args));
     return seed;
   }
+
+  std::size_t hash_semantic_type(const SemanticType& t) noexcept {
+    return std::visit(
+      []<typename T>(T&& k) -> std::size_t {
+        using A = std::decay_t<T>;
+        if constexpr (std::is_same_v<A, Named>) return hash_named(k);
+        else if constexpr (std::is_same_v<A, TypeParam>) return hash_typeparam(k);
+        else if constexpr (std::is_same_v<A, Optional>) return hash_optional(k);
+        else if constexpr (std::is_same_v<A, Function>) return hash_function(k);
+        else if constexpr (std::is_same_v<A, OverloadSet>) return hash_overload_set(k);
+        else if constexpr (std::is_same_v<A, Applied>) return hash_applied(k);
+        else static_assert(false, "SemanticType visitor isn't exhaustive!");
+        return 0;
+      },
+      t
+    );
+  }
+
+  // Hash and equality functors for interning by TypeId index. They dereference into the arena's type vector, so the type lives in one place and never needs
+  // to be copied for interning. TypeIds (indices) are stored instead of pointers or refs, because a vector resize won't invalidate them.
+  struct ArenaTypeHash {
+    // ReSharper disable once CppInconsistentNaming; is_transparent has to be written this way.
+    using is_transparent = void;
+    const std::vector<SemanticType>* types {};
+
+    std::size_t operator()(const TypeId id) const noexcept { return hash_semantic_type((*types)[id.value]); }
+    std::size_t operator()(const SemanticType& t) const noexcept { return hash_semantic_type(t); }
+  };
+
+  struct ArenaTypeEq {
+    // ReSharper disable once CppInconsistentNaming; is_transparent has to be written this way.
+    using is_transparent = void;
+    const std::vector<SemanticType>* types {};
+
+    bool operator()(const TypeId a, const TypeId b) const { return (*types)[a.value] == (*types)[b.value]; }
+    bool operator()(const TypeId a, const SemanticType& b) const { return (*types)[a.value] == b; }
+    bool operator()(const SemanticType& a, const TypeId b) const { return a == (*types)[b.value]; }
+  };
 }
-
-inline std::size_t hash_semantic_type(const SemanticType& t) noexcept {
-  return std::visit(
-    []<typename T>(T&& k) -> std::size_t {
-      using A = std::decay_t<T>;
-      if constexpr (std::is_same_v<A, Named>) return TypeHash::hash_named(k);
-      else if constexpr (std::is_same_v<A, TypeParam>) return TypeHash::hash_typeparam(k);
-      else if constexpr (std::is_same_v<A, Optional>) return TypeHash::hash_optional(k);
-      else if constexpr (std::is_same_v<A, Function>) return TypeHash::hash_function(k);
-      else if constexpr (std::is_same_v<A, OverloadSet>) return TypeHash::hash_overload_set(k);
-      else if constexpr (std::is_same_v<A, Applied>) return TypeHash::hash_applied(k);
-      else static_assert(false, "SemanticType visitor isn't exhaustive!");
-      return 0;
-    },
-    t
-  );
-}
-
-// Hash and equality functors for interning by TypeId index. They dereference into the arena's type vector, so the type lives in one place and never needs
-// to be copied for interning. TypeIds (indices) are stored instead of pointers or refs, because a vector resize won't invalidate them.
-struct ArenaTypeHash {
-  // ReSharper disable once CppInconsistentNaming; is_transparent has to be written this way.
-  using is_transparent = void;
-  const std::vector<SemanticType>* types {};
-
-  std::size_t operator()(const TypeId id) const noexcept { return hash_semantic_type((*types)[id.value]); }
-  std::size_t operator()(const SemanticType& t) const noexcept { return hash_semantic_type(t); }
-};
-
-struct ArenaTypeEq {
-  // ReSharper disable once CppInconsistentNaming; is_transparent has to be written this way.
-  using is_transparent = void;
-  const std::vector<SemanticType>* types {};
-
-  bool operator()(const TypeId a, const TypeId b) const { return (*types)[a.value] == (*types)[b.value]; }
-  bool operator()(const TypeId a, const SemanticType& b) const { return (*types)[a.value] == b; }
-  bool operator()(const SemanticType& a, const TypeId b) const { return a == (*types)[b.value]; }
-};
 
 /**
  * An lvalue. Stores a bool is_mutable and a TypeId declared_type.
@@ -357,10 +359,12 @@ export struct SymbolTable : Searchable {
 
 export using Namespace = std::shared_ptr<SymbolTable>;
 
-struct TypeDefinition {
-  SymbolTable symbols {};
-  std::vector<TypeId> supertypes {};
-};
+namespace {
+  struct TypeDefinition {
+    SymbolTable symbols {};
+    std::vector<TypeId> supertypes {};
+  };
+}
 
 /**
  * The location where the compiler's (semantic) types are stored. Consists of a vector of type objects, accessible with at(),
@@ -444,7 +448,7 @@ export class TypeArena {
   void edit_member_type(TypeId id, const std::string& member_name, TypeId new_type) {
     if (!id) return;
     SymbolTable& symbols {definitions_[id.value].symbols};
-    auto it {symbols.objects.find(member_name)};
+    const auto it {symbols.objects.find(member_name)};
     if (it == symbols.objects.end()) return;
     it->second.declared_type = new_type;
   }
@@ -460,18 +464,30 @@ export class TypeArena {
     if (id) definitions_[id.value].supertypes = std::move(supertypes);
   }
 
-  [[nodiscard]] bool is_supertype(TypeId test, TypeId possible_supertype) const {
-    if (!test || !possible_supertype) return false;
-    if (test == possible_supertype) return true;
+  /**
+   * Checks whether one type is a supertype of another, and finds the distance between them.
+   * @param test Class that may be a subtype
+   * @param possible_supertype Class that may be its supertype
+   * @return std::nullopt if @a possible_supertype isn't a supertype of @a test, otherwise an int, the distance in the type hierarchy between the two
+   */
+  [[nodiscard]] std::optional<int> is_supertype(TypeId test, TypeId possible_supertype) const {
+    if (!test || !possible_supertype) return std::nullopt;
+    if (test == possible_supertype) return 0;
     for (const TypeId super : definitions_[test.value].supertypes)
       // A little recursion never hurt anyone. I'm dreading how slow this may end up being, though. Well, no. Multiple inheritance won't be too common.
-      if (is_supertype(super, possible_supertype)) return true;
+      if (const auto l {is_supertype(super, possible_supertype)}) return 1 + *l;
 
-    return false;
+    return std::nullopt;
+  }
+
+  void define_constructor(TypeId id, std::vector<TypeId>&& params) {
+    if (!id) throw std::runtime_error("define_constructor() called on invalid type");
+    Named& type {std::get<Named>(types_[id.value])};
+    type.constructor = std::move(params);
   }
 
   void add_members(TypeId id, std::unordered_map<std::string, ObjectSymbol>&& objects, std::unordered_map<std::string, TypeId>&& types) {
-    if (!id) throw std::runtime_error("Can't add members to a type without a definition");
+    if (!id) throw std::runtime_error("add_members() called on invalid type");
     auto& symbols {definitions_[id.value].symbols};
     symbols.objects.insert(std::begin(objects), std::end(objects));
     symbols.types.insert(std::begin(types), std::end(types));
@@ -503,7 +519,7 @@ export class TypeArena {
         } else if constexpr (std::is_same_v<A, Applied>) {
           std::string result {to_string(t.base) + " of"};
           for (std::size_t i {0}; i < t.args.size(); ++i) {
-            result += " ";
+            result += ' ';
             result += to_string(t.args[i]);
           }
           return result;

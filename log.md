@@ -439,3 +439,118 @@ There are two things wrong with this, and now the analyzer will report both as e
 - It takes two parameters, which isn't possible.
 
 Now that methods and variables can be stored on classes, testing has become much more fun.
+
+## Planning entry (July 5, 2026)
+
+Flicker 3 is supposed to be **not** behind the times. That's why I added modifying operators (`+=` and such). I'm even trying to keep it _ahead of the
+times_ with things like the toggle operator, around clauses, and helpful error reporting. So why are parameters in Flicker so weak compared to other languages?
+
+It's a reasonable time to change that. But while I'm at it, it's time to rethink some things.
+
+Overloading is tricky. It's somewhat intuitive, but could be better, I think. The one thing it's good for is extensibility. However, it introduces
+problems as well, and leaving overloading as the primary method of polymorphism (in functions) is not friendly to lambdas. It would be much nicer to lambdas
+if _every parameter list_ (including class constructors) could use things like varargs and default arg values.
+
+Also, I've been looking at how Julia does multiple dispatch with runtime types. It's really cool, though probably not usual for a statically typed language.
+So, parameter empowering will be a good start, but I think my new ultimate goal is this interface:
+
+- Functions as non-overloadable entities but still-powerful parameters.
+- Lambdas just like functions. _Exactly_ like functions.
+- "Extensible" functions that are overloadable with the standard method but are not encouraged.
+- `op`s or `proc`s (or whatever I want to call them) that handle smarter (runtime) dispatch.
+
+```
+op double
+  # "tags" or "variants" num and str are the core mechanic here, and they're both implicit, meaning they're handled by their parameters.
+  implicit .num (n: Number)
+  implicit .str (s: String)
+  -> .num {Number}
+     .str {String}
+proc
+  .num do return n * 2 
+  .str do return s + s
+
+# Called like this:
+double num 4
+double str "he"
+```
+
+There's more to it, though.
+
+```
+class Machine
+  # ...
+
+class PopcornMachine
+  is Machine
+
+class Bulldozer
+  is Machine
+
+op get_status
+  .webpage (url: String = "https://example.com")
+  implicit .machine
+    m covers Machine:
+      PopcornMachine => .popcorn
+      Bulldozer => .bulldozer
+proc
+  .webpage
+    print fetch(url).result
+    return
+
+  print "POPCORN\n-------" if .popcorn else "BULLDOZER\n---------"
+
+  .popcorn
+    print "temp = =(m.temp())°C"
+  .bulldozer
+    print "fuel level = =(m.fuel_remaining())%"    
+```
+
+Now if a new `Machine` is created, the compiler will show an error.
+
+```
+class DeliSlicer
+  is Machine
+
+# thing@12:3 Parameter 'm' does not fully cover Machine subtypes (DeliSlicer is missing)
+#    12 |   m covers Machine:
+#           ^
+```
+
+And calling this does what you'd expect... mostly.
+
+```
+get_status
+# Error because .webpage isn't implicit, and it can't infer this.
+
+get_status webage
+# Outputs the result of fetch("https://example.com").
+
+get_status machine Bulldozer(...)
+# fuel level = ...%
+# (not necessary to include 'machine;' it's implicit)
+
+fun a(param: Machine)
+  get_status param
+
+a(PopcornMachine(...))
+# temp = ...°C
+# get_status treats param as the PopcornMachine it actually is instead of just a Machine, which the compiler knows it is.
+```
+
+Of course, this still requires a little more thought.
+
+Okay, change of plans. Multiple dispatch in a statically typed language is possible, but would not be easy to implement. So I'll set this aside and maybe 
+come back to it eventually. We'll see.
+
+## December 2, 2026
+
+This is my motivational entry to get back on track and hopefully make something work before the end of the year.
+
+I've done my best to get back into where I left off, which was `visit_call_expr` of the Analyzer. Standard functions (which I don't think will show up) are 
+handled properly when called now, and overloaded functions are mostly correct with one key flaw: their return type is completely ignored.
+
+I've also noticed and fixed a few bugs, like duplicate errors caused by return type checking not stopping on invalid types and lists resizing themselves 
+instead of just reserving the desired number of spaces.
+
+Time to keep working!

@@ -55,4 +55,5 @@
       <file path="$PROJECT_DIR$/cmake-build-release" />
     </excludeRoots>
   </component>
+  <component name="ProjectRootManager" version="2" project-jdk-name="~/code/git/flicker3/.venv" project-jdk-type="Python SDK" />
 </project>
