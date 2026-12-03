@@ -1,16 +1,12 @@
 cmake_minimum_required(VERSION 4.0)
 
-# Enable experimental `import std` support. This gate, along with CMAKE_CXX_MODULE_STD, must be set BEFORE the first project() call that enables the CXX
-# language. The UUID is version-specific; this value is valid for CMake 3.31.11 .. 4.2.x (see Help/dev/experimental.rst in the CMake source).
-set(CMAKE_EXPERIMENTAL_CXX_IMPORT_STD "451f2fe2-a8a2-47c3-bc32-94786d8fc91b")
-
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 set(CMAKE_CXX_MODULE_STD 1)
 
-project(flicker_3 LANGUAGES CXX)
+project(flicker3 LANGUAGES CXX)
 
 set(CMAKE_CXX_FLAGS_DEBUG "-g")
 set(CMAKE_CXX_FLAGS_RELEASE "-O2")
@@ -57,8 +53,8 @@ set_target_properties(flicker_lib PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIR
 target_compile_options(flicker_lib PRIVATE -Wall -Werror)
 
 # Flicker 3
-add_executable(flicker_3 src/main.cpp)
-target_link_libraries(flicker_3 flicker_lib)
+add_executable(flicker3 src/main.cpp)
+target_link_libraries(flicker3 flicker_lib)
 
 # GoogleTest
 FetchContent_Declare(

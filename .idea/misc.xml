@@ -36,7 +36,7 @@
     </option>
   </component>
   <component name="Black">
-    <option name="sdkName" value="Python 3.13 (flicker-3)" />
+    <option name="sdkName" value="Python 3.13 (flicker3)" />
   </component>
   <component name="CMakePythonSetting">
     <option name="pythonIntegrationState" value="YES" />
