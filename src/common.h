@@ -61,6 +61,7 @@
 #define MAX_PARAMETERS 16
 
 // Analyzer stuff
+#define MAX_TYPE_PARAMETERS 16 // Makes sense to have this the same as MAX_PARAMETERS. Don't go over 26 (alphabet).
 #define TYPE_ARENA_RESERVE_SIZE 64
 
 // Unused stuff

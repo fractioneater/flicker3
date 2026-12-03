@@ -313,7 +313,7 @@ class DotTreeWalker {
         blah += " is ";
         for (int i {0}; i < stmt.supertypes.size(); ++i) {
           if (i > 0) blah += ", ";
-          blah += stmt.supertypes[i].first->to_string();
+          blah += stmt.supertypes[i].supertype->to_string();
         }
       }
       return blah;

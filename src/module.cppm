@@ -213,7 +213,7 @@ struct CoreModule : Module {
   void compile() {
     Module::compile(CORE_NAME, std::string {Core::SRC}, 2);
     if (status != MODULE_COMPILED) {
-      std::cerr << "This is a core library compilation error---it's not your fault. Submit an issue on Codeberg or communicate this to me however possible." <<
+      std::cerr << "This is a core library compilation error—it's not your fault. Submit an issue on Codeberg or communicate this to me however possible." <<
         std::endl;
       // Exit code 70: internal software error (core library error, my fault).
       throw std::system_error(70, std::generic_category());

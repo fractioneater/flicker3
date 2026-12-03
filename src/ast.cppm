@@ -433,6 +433,12 @@ class Expr {
 // Aliases --------------------------------------------------
 export using StmtNode = std::shared_ptr<Stmt>;
 export using ExprNode = std::shared_ptr<Expr>;
+export struct SupertypeConstruction {
+  const Token* where {};
+  SyntacticTypePtr supertype {};
+  std::vector<ExprNode> args {};
+};
+
 
 // Statements --------------------------------------------------
 export class Statements::Program : public Stmt {
@@ -537,7 +543,7 @@ export class Statements::Method : public Stmt {
 
 export class Statements::Class : public Stmt {
   public:
-  Class(const Token* identifier, std::vector<Token*> type_params, std::vector<Param> constructor_params, std::vector<std::pair<SyntacticTypePtr, std::vector<ExprNode>>> supertypes, std::vector<StmtNode> namespace_items, StmtNode initializer, std::vector<StmtNode> declarations) : identifier {identifier}, type_params {std::move(type_params)}, constructor_params {std::move(constructor_params)}, supertypes {std::move(supertypes)}, namespace_items {std::move(namespace_items)}, initializer {std::move(initializer)}, declarations {std::move(declarations)} {}
+  Class(const Token* identifier, std::vector<Token*> type_params, std::vector<Param> constructor_params, std::vector<SupertypeConstruction> supertypes, std::vector<StmtNode> namespace_items, StmtNode initializer, std::vector<StmtNode> declarations) : identifier {identifier}, type_params {std::move(type_params)}, constructor_params {std::move(constructor_params)}, supertypes {std::move(supertypes)}, namespace_items {std::move(namespace_items)}, initializer {std::move(initializer)}, declarations {std::move(declarations)} {}
 
   std::any accept(StmtVisitorAny& visitor) override {
     return visitor.visit_class_stmt_any(*this);
@@ -550,7 +556,7 @@ export class Statements::Class : public Stmt {
   const Token* identifier {};
   const std::vector<Token*> type_params {};
   const std::vector<Param> constructor_params {};
-  const std::vector<std::pair<SyntacticTypePtr, std::vector<ExprNode>>> supertypes {};
+  const std::vector<SupertypeConstruction> supertypes {};
   const std::vector<StmtNode> namespace_items {};
   const StmtNode initializer {};
   const std::vector<StmtNode> declarations {};

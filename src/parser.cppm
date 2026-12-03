@@ -304,6 +304,8 @@ export class Parser {
       if (!check(TOKEN_IDENTIFIER)) report_error("Expecting a type parameter", current_);
       while (match(TOKEN_IDENTIFIER))
         type_params.emplace_back(previous_);
+      if (type_params.size() > MAX_TYPE_PARAMETERS)
+        report_error(std::format("Maximum number of type parameters is {}", MAX_TYPE_PARAMETERS), type_params[MAX_TYPE_PARAMETERS]);
     }
 
     // Parameters
@@ -333,6 +335,8 @@ export class Parser {
       if (!check(TOKEN_IDENTIFIER)) report_error("Expecting a type parameter", current_);
       while (match(TOKEN_IDENTIFIER))
         type_params.emplace_back(previous_);
+      if (type_params.size() > MAX_TYPE_PARAMETERS)
+        report_error(std::format("Maximum number of type parameters is {}", MAX_TYPE_PARAMETERS), type_params[MAX_TYPE_PARAMETERS]);
     }
 
     // Primary constructor parameters (optional)
@@ -362,9 +366,7 @@ export class Parser {
     expect(TOKEN_INDENT, "Expecting indentation to increase when class block begins");
     match_line(); // CONSIDER: Is this necessary?
 
-    using SuperArgs = std::vector<ExprNode>;
-    using Supertype = std::pair<SyntacticTypePtr, SuperArgs>;
-    std::vector<Supertype> supertypes {};
+    std::vector<SupertypeConstruction> supertypes {};
     bool seen_non_supertype {false};
     std::vector<StmtNode> namespace_items {};
     std::vector<StmtNode> declarations {};
@@ -375,6 +377,7 @@ export class Parser {
           return nullptr; // No class body (error case).
         case TOKEN_IS: {
           advance();
+          const Token* where {current_};
           if (seen_non_supertype) report_error("Supertypes must be declared above any other class member", previous_);
           const SyntacticTypePtr type {standard_type("a supertype for this class", true)};
           std::vector<ExprNode> args {};
@@ -382,7 +385,7 @@ export class Parser {
             args = parse_list<ExprNode>(TOKEN_RIGHT_PAREN, [this] { return parse_expression(); });
             expect(TOKEN_RIGHT_PAREN, "Expecting ')' after supertype constructor parameters");
           }
-          supertypes.emplace_back(type, std::move(args));
+          supertypes.emplace_back(where, type, std::move(args));
           break;
         }
         case TOKEN_VAL:
