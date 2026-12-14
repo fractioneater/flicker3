@@ -301,53 +301,50 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
    * @param valid_signatures Everything that could work as a parameter signature—what to check against
    * @param found_signature Signature being checked
    * @param where Token for error reporting location
+   * @return The return type of the matching signature, or invalid if it does not exist
    */
-  void check_parameter_lists_match(
-    std::string_view argument_description, std::vector<std::vector<TypeId>>& valid_signatures, const std::vector<TypeId>& found_signature, const Token* where
+  TypeId ensure_matching_parameter_list(
+    std::string_view argument_description, const std::vector<Function>& valid_signatures, const std::vector<TypeId>& found_signature, const Token* where
   ) {
-    const auto found_size {found_signature.size()};
+    std::vector<std::pair<Function, std::optional<int>>> matches {};
+    // Put each valid signature into here with its relatedness/distance rating (from supertype_match, based on type hierarchy).
+    for (const auto& sig : valid_signatures) matches.emplace_back(sig, supertype_match(sig.params, found_signature));
+    // And take out the ones that don't have the correct number of parameters.
+    std::erase_if(matches, [](const auto& match) { return !match.second; });
 
-    // Sort valid signatures by closeness of param size.
-    std::ranges::sort(
-      valid_signatures, [&](const std::vector<TypeId>& a, const std::vector<TypeId>& b) {
-        return std::abs(static_cast<int>(a.size() - found_size)) < std::abs(static_cast<int>(b.size() - found_size));
+    // Sort by distance, ascending.
+    if (matches.size() > 1) std::ranges::sort(matches, {}, [](const auto& match) { return match.second; });
+
+    // General error if-statement with more if-statements inside.
+    if (matches.empty() || (matches.size() > 1 && matches.front().second == std::next(matches.begin())->second)) {
+      // Create a string representation for error reporting.
+      std::vector<std::string> option_strings {};
+      for (const auto& sig : matches | std::views::keys) {
+        std::string option_pattern {"("};
+        for (int i {0}; i < sig.params.size(); ++i) {
+          if (i > 0) option_pattern += ", ";
+          option_pattern += ARENA.to_string(sig.params[i]);
+        }
+        option_pattern += ')';
+        option_strings.emplace_back(option_pattern);
       }
-    );
 
-    std::vector<std::string> option_strings {};
-    std::vector<std::pair<std::vector<TypeId>, int>> matches {};
-    for (const auto& sig : valid_signatures) {
-      // String representation for error reporting.
-      std::string option_pattern {"("};
-      for (int i {0}; i < sig.size(); ++i) {
-        if (i > 0) option_pattern += ", ";
-        option_pattern += ARENA.to_string(sig[i]);
-      }
-      option_pattern += ')';
-      option_strings.emplace_back(option_pattern);
-
-      if (const std::optional distance {supertype_match(sig, found_signature)})
-        matches.emplace_back(sig, *distance);
-    }
-
-    if (!matches.empty()) {
-      if (matches.size() == 1) return;
-
-      std::ranges::sort(
-        matches, [&](const std::pair<std::vector<TypeId>, int>& a, const std::pair<std::vector<TypeId>, int>& b) { return a.second < b.second; }
-      );
-      // If two options are equal candidates, there's a problem.
-      if (matches.front().second == std::next(matches.begin())->second)
+      // Individual error cases handled here.
+      if (matches.empty()) {
+        const Diagnostic context {
+          std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
+          Diagnostic::NOTE
+        };
+        report_error(std::format("{} arguments do not match any valid parameter signatures", argument_description), where, Diagnostic::ERROR, &context);
+      } else {
+        // If two options are equal candidates, there's a problem.
         report_error("Ambiguous signature", nullptr); // TODO: Where?
+      }
 
-      return;
+      return {};
     }
 
-    const Diagnostic context {
-      std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
-      Diagnostic::NOTE
-    };
-    report_error(std::format("{} arguments do not match any valid parameter signatures", argument_description), where, Diagnostic::ERROR, &context);
+    return matches.front().first.return_type;
   }
 
   void visit_class_stmt(const Statements::Class& stmt) override {
@@ -429,8 +426,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
           );
         }
         // Possible error #2: mismatch in constructor parameters.
-        std::vector<std::vector<TypeId>> valid_signatures {constructor};
-        check_parameter_lists_match("Superclass constructor", valid_signatures, arg_types, where);
+        // Temporary function is constructed but the return value (semantic_t) is ignored—it would be passed back from check_parameter_lists_match
+        std::vector valid_signatures {Function {constructor, semantic_t}};
+        ensure_matching_parameter_list("Superclass constructor", valid_signatures, arg_types, where);
 
         supertypes.emplace_back(semantic_t);
         // TODO: Add supertype members to class_scope.
@@ -702,18 +700,17 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     } else if (std::holds_alternative<OverloadSet>(t)) {
       // But chances are, it's not a basic function, it's an overload set.
       const auto& [name, overloads] {std::get<OverloadSet>(t)};
-      std::vector<std::vector<TypeId>> overload_parameters {};
+      std::vector<Function> overload_fns {};
       // Map each overload set into its parameter list.
       std::ranges::transform(
-        overloads, std::back_inserter(overload_parameters), [this](const TypeId& it) {
-          if (!it) return std::vector<TypeId> {};
-          const auto& func_overload {ARENA.at(it)};
-          return std::get<Function>(func_overload).params;
+        overloads, std::back_inserter(overload_fns), [this](const TypeId& it) {
+          if (!it) return Function {};
+          const auto& fn_overload {ARENA.at(it)};
+          return std::get<Function>(fn_overload);
         }
       );
 
-      check_parameter_lists_match("Function", overload_parameters, arg_types, nullptr);
-      expr.type = host_.core_types().any_t; // TODO: Keep track of overloads' return types and store the return type of the closest match.
+      expr.type = ensure_matching_parameter_list("Function", overload_fns, arg_types, nullptr);
     }
   }
 
