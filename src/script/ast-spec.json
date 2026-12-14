@@ -222,7 +222,7 @@
 			"name": "Super", "fields": [{"type": "Token*", "name": "identifier"}]
 		}, {
 			"name": "Print", "fields": [
-				{"type": "Token*", "name": "token", "move": true},
+				{"type": "Token*", "name": "token"},
 				{"type": "bool", "name": "is_error"},
 				{"type": "ExprNode", "name": "expr", "move": true}
 			]

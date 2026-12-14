@@ -23,7 +23,7 @@
 
 // Print the parse tree in DOT format for GraphViz. Uses the same 0/1/2 system as above.
 #define DEBUG_PRINT_DOT 0
-#define DEBUG_DOT_FILENAME "/home/fractioneater/stuff/git/flicker-3/tree.dot"
+#define DEBUG_DOT_FILENAME "/home/fractioneater/code/git/flicker3/tree.dot"
 
 // OTHER FLAGS ---------------------------------------------------------------------------
 

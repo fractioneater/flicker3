@@ -592,7 +592,7 @@ class DotTreeWalker {
     out_.clear();
     out_ << "digraph Program {\n";
     out_ << "  rankdir=TB;\n";
-    out_ << "  node [fontname=\"Iosevka Term SS09\"];\n";
+    out_ << "  node [fontname=\"monospace\"];\n";
     out_ << "  n0 [label=\"PROGRAM\", shape=box, color=darkorange2, fontcolor=black];\n";
     id_counter_        = 1;
     current_parent_id_ = 0;
