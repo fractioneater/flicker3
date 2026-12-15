@@ -165,6 +165,12 @@ class DotTreeWalker {
       owner_.walk(expr.else_expr, parent_id);
     }
 
+    void visit_is_expr(const Expressions::Is& expr) override {
+      const int parent_id {owner_.current_parent_id_};
+      owner_.walk(expr.left, parent_id);
+      owner_.walk(expr.checked_type, parent_id);
+    }
+
     void visit_assignment_expr(const Expressions::Assignment& expr) override {
       const int parent_id {owner_.current_parent_id_};
       owner_.walk(expr.target, parent_id);
@@ -438,6 +444,8 @@ class DotTreeWalker {
 
     std::string visit_if_expr(const Expressions::If& expr) override { return "... if ... else ..."; }
 
+    std::string visit_is_expr(const Expressions::Is& expr) override { return "... is ..."; }
+
     std::string visit_assignment_expr(const Expressions::Assignment& expr) override { return "... = ..."; }
 
     std::string visit_call_expr(const Expressions::Call& expr) override { return "...(...*)"; }
@@ -499,7 +507,7 @@ class DotTreeWalker {
     std::string visit_char_expr(const Expressions::Char& expr) override { return std::string {expr.value}; }
     std::string visit_string_expr(const Expressions::String& expr) override { return "\\\"" + expr.value + "\\\""; }
 
-    std::string visit_variable_expr(const Expressions::Variable& expr) override { return std::string {expr.identifier->src_string}; }
+    std::string visit_variable_expr(const Expressions::Variable& expr) override { return std::string {expr.start_token->src_string}; }
 
     std::string visit_this_expr(const Expressions::This& expr) override { return "this"; }
     std::string visit_super_expr(const Expressions::Super& expr) override { return "super"; }

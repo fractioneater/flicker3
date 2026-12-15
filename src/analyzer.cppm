@@ -664,11 +664,29 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     expr.else_expr->VISIT;
     // Condition doesn't need to be a bool. Flicker's truthy checking is very simple: only false and nil are falsy.
     if (expr.then->type && expr.else_expr->type) {
-      if (expr.then->type != expr.else_expr->type)
-        report_error("Mismatched types between branches", nullptr); // TODO: Where?
-      else
+      if (expr.then->type != expr.else_expr->type) {
+        // It's okay that these pointers will go out of scope; creating a diagnostic out of them clones them into a unique_ptr.
+        const Diagnostic context2 {
+          std::format("Else branch has type '{}'", ARENA.to_string(expr.else_expr->type)),
+          expr.else_expr->start_token->start_offset,
+          Diagnostic::Severity::NOTE
+        };
+        const Diagnostic context1 {
+          std::format("Then branch has type '{}'", ARENA.to_string(expr.then->type)),
+          expr.then->start_token->start_offset,
+          Diagnostic::Severity::NOTE,
+          &context2
+        };
+
+        report_error("Mismatched types between branches", nullptr, Diagnostic::ERROR, &context1);
+      } else
         expr.type = expr.then->type;
     }
+  }
+
+  void visit_is_expr(const Expressions::Is& expr) override {
+    // TODO NEXT: Not implemented
+    // TODO INVOLVED: Sort out what the right side should be (because I really don't want to make metaclass objects)
   }
 
   void visit_assignment_expr(const Expressions::Assignment& expr) override {} // TODO: Not implemented
@@ -827,10 +845,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_string_expr(const Expressions::String& expr) override { expr.type = host_.core_types().string_t; }
 
   void visit_variable_expr(const Expressions::Variable& expr) override {
-    const std::string name {expr.identifier->src_string};
+    const std::string name {expr.start_token->src_string};
     const std::optional symbol {find_object(name)};
     if (!symbol) {
-      report_error(std::format("Undefined variable '{}'", name), expr.identifier);
+      report_error(std::format("Undefined variable '{}'", name), expr.start_token);
       return;
     }
 
@@ -839,7 +857,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   void visit_this_expr(const Expressions::This& expr) override {
     if (!current_class()) {
-      report_error("'this' expression outside of class", expr.identifier);
+      report_error("'this' expression outside of class", expr.start_token);
       return;
     }
     expr.type = *current_class();

@@ -9,6 +9,9 @@
 	"namespaces": {
 		"statements": "Statements", "expressions": "Expressions"
 	},
+	"shared_fields": {
+		"expressions": [{"type": "Token*", "name": "start_token"}]
+	},
 	"statements": [
 		{
 			"name": "Program",
@@ -145,6 +148,12 @@
 				{"type": "ExprNode", "name": "else_expr", "move": true}
 			]
 		}, {
+			"name": "Is", "fields": [
+				{"type": "Token*", "name": "op"},
+				{"type": "ExprNode", "name": "left", "move": true},
+				{"type": "SyntacticTypePtr", "name": "checked_type", "move": true}
+			]
+		}, {
 			"name": "Assignment", "fields": [
 				{"type": "ExprNode", "name": "target", "move": true},
 				{"type": "ExprNode", "name": "value", "move": true}
@@ -214,15 +223,13 @@
 			"name": "String",
 			"fields": [{"type": "std::string", "name": "value", "move": true}]
 		}, {
-			"name": "Variable",
-			"fields": [{"type": "Token*", "name": "identifier"}]
+			"name": "Variable", "fields": []
 		}, {
-			"name": "This", "fields": [{"type": "Token*", "name": "identifier"}]
+			"name": "This", "fields": []
 		}, {
-			"name": "Super", "fields": [{"type": "Token*", "name": "identifier"}]
+			"name": "Super", "fields": []
 		}, {
 			"name": "Print", "fields": [
-				{"type": "Token*", "name": "token"},
 				{"type": "bool", "name": "is_error"},
 				{"type": "ExprNode", "name": "expr", "move": true}
 			]

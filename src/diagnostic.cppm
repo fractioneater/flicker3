@@ -96,7 +96,8 @@ export class Diagnostic {
   }
 
   void print(
-    std::function<std::pair<std::size_t, std::size_t>(std::size_t)>& offset_to_line_col, std::function<std::string_view(std::size_t)>& line_string, std::string_view module_name
+    std::function<std::pair<std::size_t, std::size_t>(std::size_t)>& offset_to_line_col, std::function<std::string_view(std::size_t)>& line_string,
+    std::string_view module_name
   ) const {
     // moduleName@39:14 Block comment is missing closing '-#'
     //    39 │ print 0xABCD #- unclosed!

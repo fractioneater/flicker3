@@ -274,7 +274,7 @@ export class Parser {
   StmtNode var_declaration() {
     const Token* identifier {expect(TOKEN_IDENTIFIER, "Expecting a variable name after 'var'")};
     SyntacticTypePtr type {};
-    ExprNode initializer {std::make_shared<Expressions::Nil>()};
+    ExprNode initializer {std::make_shared<Expressions::Nil>(identifier)};
 
     if (match(TOKEN_COLON)) {
       type = broad_type();
@@ -671,7 +671,7 @@ export class Parser {
       : match(TOKEN_VAR)
         ? var_declaration()
         : check(TOKEN_SEMICOLON)
-          ? std::make_shared<Statements::Expression>(std::make_shared<Expressions::Nil>()) // No beginning clause.
+          ? static_cast<StmtNode>(std::make_shared<Statements::Pass>()) // No beginning clause.
           : std::make_shared<Statements::Expression>(parse_expression())
     };
 
@@ -679,12 +679,12 @@ export class Parser {
     expect(TOKEN_SEMICOLON, "Expecting ';' between for loop clauses", nullptr, context);
 
     // Only expressions are acceptable for the next two clauses.
-    ExprNode condition {std::make_shared<Expressions::Boolean>(true)}; // The default value is true; "for ;;" is an infinite loop.
+    ExprNode condition {std::make_shared<Expressions::Boolean>(for_token, true)}; // The default value is true; "for ;;" is an infinite loop.
     if (!check(TOKEN_SEMICOLON)) condition = parse_expression();
 
     expect(TOKEN_SEMICOLON, "Expecting ';' between for loop clauses");
 
-    ExprNode end {std::make_shared<Expressions::Nil>()};
+    ExprNode end {std::make_shared<Expressions::Nil>(for_token)};
     if (!check(TOKEN_LINE) && !check(TOKEN_DO)) end = parse_expression();
 
     const StmtNode loop_body {block_or_statement()};
@@ -704,7 +704,7 @@ export class Parser {
   StmtNode return_statement() {
     const Token* where {previous_};
     if (check(TOKEN_LINE) || check(TOKEN_EOF) || check(TOKEN_DEDENT) || check(TOKEN_SEMICOLON))
-      return std::make_shared<Statements::Return>(std::make_shared<Expressions::Nil>(), where);
+      return std::make_shared<Statements::Return>(std::make_shared<Expressions::Nil>(where), where); // TODO: Unit, not nil.
     return std::make_shared<Statements::Return>(parse_expression(), where);
   }
 
@@ -790,40 +790,42 @@ export class Parser {
   ExprNode binary_right_assoc(const ExprNode& left) {
     const Precedence prec {static_cast<int>(RULES[previous_->type].prec)};
     const Token* op {previous_};
-    return std::make_shared<Expressions::Binary>(RULES[previous_->type].fn_name, op, left, parse_expression(prec));
+    return std::make_shared<Expressions::Binary>(left->start_token, RULES[previous_->type].fn_name, op, left, parse_expression(prec));
   }
 
   ExprNode binary(const ExprNode& left) {
     const Precedence prec {static_cast<int>(RULES[previous_->type].prec) + 1}; // Note the +1 in a left-associative operator.
     const Token* op {previous_};
-    return std::make_shared<Expressions::Binary>(RULES[previous_->type].fn_name, op, left, parse_expression(prec));
+    return std::make_shared<Expressions::Binary>(left->start_token, RULES[previous_->type].fn_name, op, left, parse_expression(prec));
   }
 
   ExprNode binary_and(const ExprNode& left) {
     constexpr Precedence prec {static_cast<int>(Precedence::AND) + 1};
     const Token* op {previous_};
-    return std::make_shared<Expressions::Logical>(op, left, parse_expression(prec));
+    return std::make_shared<Expressions::Logical>(left->start_token, op, left, parse_expression(prec));
   }
 
   ExprNode binary_or(const ExprNode& left) {
     constexpr Precedence prec {static_cast<int>(Precedence::OR) + 1};
     const Token* op {previous_};
-    return std::make_shared<Expressions::Logical>(op, left, parse_expression(prec));
+    return std::make_shared<Expressions::Logical>(left->start_token, op, left, parse_expression(prec));
   }
 
   ExprNode infix_not(const ExprNode& left) {
     const Token* op {previous_};
     expect(TOKEN_IN, "Cannot use 'not' as an infix operator by itself; try 'not in' or 'is not'", previous_);
     constexpr Precedence prec {static_cast<int>(Precedence::IN) + 1};
-    return std::make_shared<Expressions::Binary>("not_in", op, left, parse_expression(prec));
+    return std::make_shared<Expressions::Binary>(left->start_token, "not_in", op, left, parse_expression(prec));
   }
 
   ExprNode binary_is(const ExprNode& left) {
-    constexpr Precedence prec {static_cast<int>(Precedence::IS) + 1};
     const Token* op {previous_};
-    if (match(TOKEN_NOT))
-      return std::make_shared<Expressions::Binary>("is_not", op, left, parse_expression(prec));
-    return std::make_shared<Expressions::Binary>("is", op, left, parse_expression(prec));
+    if (match(TOKEN_NOT)) // Unary not around an Is expr.
+      return std::make_shared<Expressions::Unary>(
+        left->start_token, "!", op,
+        std::make_shared<Expressions::Is>(current_, op, left, broad_type())
+      );
+    return std::make_shared<Expressions::Is>(left->start_token, op, left, broad_type());
   }
 
   ExprNode comparison(const ExprNode& left) {
@@ -838,19 +840,19 @@ export class Parser {
       operands.emplace_back(parse_expression(prec));
     } while (match_precedence(Precedence::COMPARISON));
 
-    return std::make_shared<Expressions::Comparison>(comparison_funcs, operands);
+    return std::make_shared<Expressions::Comparison>(left->start_token, comparison_funcs, operands);
   }
 
   ExprNode if_expr(const ExprNode& left) {
     constexpr Precedence prec {static_cast<int>(Precedence::IF) + 1};
     const ExprNode condition {parse_expression()};
     expect(TOKEN_ELSE, "Expecting else clause in if expression");
-    return std::make_shared<Expressions::If>(condition, left, parse_expression(prec));
+    return std::make_shared<Expressions::If>(left->start_token, condition, left, parse_expression(prec));
   }
 
   ExprNode assignment(const ExprNode& left) {
     // Instead of using prec + 1, we just use ASSIGNMENT for right-associativity.
-    return std::make_shared<Expressions::Assignment>(left, parse_expression(Precedence::ASSIGNMENT));
+    return std::make_shared<Expressions::Assignment>(left->start_token, left, parse_expression(Precedence::ASSIGNMENT));
   }
 
   // Postfix (treated as InfixFn) --------------------------------------------------
@@ -862,7 +864,7 @@ export class Parser {
         "Postfix modifier operators (++, --, ~~) behave as their prefix equivalent; prefer the prefix version", op, Diagnostic::WARNING
       )
     );
-    return std::make_shared<Expressions::Unary>(RULES[previous_->type].fn_name, op, expr);
+    return std::make_shared<Expressions::Unary>(expr->start_token, RULES[previous_->type].fn_name, op, expr);
   }
 
   ExprNode call(const ExprNode& expr) {
@@ -870,11 +872,11 @@ export class Parser {
     std::vector args {parse_list<ExprNode>(TOKEN_RIGHT_PAREN, [this] { return parse_expression(); })};
     expect(TOKEN_RIGHT_PAREN, "Expecting a closing parenthesis ')'", nullptr, start_context);
 
-    return std::make_shared<Expressions::Call>(expr, args);
+    return std::make_shared<Expressions::Call>(expr->start_token, expr, args);
   }
 
   ExprNode lambda_call(const ExprNode& expr) {
-    return std::make_shared<Expressions::Call>(expr, std::vector {lambda()});
+    return std::make_shared<Expressions::Call>(expr->start_token, expr, std::vector {lambda()});
   }
 
   ExprNode subscript(const ExprNode& expr) {
@@ -882,25 +884,25 @@ export class Parser {
     std::vector args {parse_list<ExprNode>(TOKEN_RIGHT_BRACKET, [this] { return parse_expression(); })};
     expect(TOKEN_RIGHT_BRACKET, "Expecting a closing bracket ']'", nullptr, start_context);
 
-    return std::make_shared<Expressions::Subscript>(expr, args);
+    return std::make_shared<Expressions::Subscript>(expr->start_token, expr, args);
   }
 
   ExprNode member(const ExprNode& expr) {
     const bool safe_access {previous_->type == TOKEN_QUEST_DOT};
-    return std::make_shared<Expressions::Member>(expr, expect(TOKEN_IDENTIFIER, "Expecting a member name"), safe_access);
+    return std::make_shared<Expressions::Member>(expr->start_token, expr, expect(TOKEN_IDENTIFIER, "Expecting a member name"), safe_access);
   }
 
   ExprNode namespace_member(const ExprNode& expr) {
     // Read the whole chain, similar to how standard_type() does it, but storing tokens.
     if (const auto var_expr {std::dynamic_pointer_cast<Expressions::Variable>(expr)}) {
-      std::vector path {var_expr->identifier};
+      std::vector path {var_expr->start_token};
       do {
         path.emplace_back(expect(TOKEN_IDENTIFIER, "Expecting a namespace member"));
       } while (match(TOKEN_COLON_COLON));
       // The back item is the name, which shouldn't be part of the namespace path.
       const auto name {path.back()};
       path.pop_back();
-      return std::make_shared<Expressions::NamespaceMember>(path, name);
+      return std::make_shared<Expressions::NamespaceMember>(expr->start_token, path, name);
     }
 
     report_error("'::' (namespace access) only works on namespaces", previous_);
@@ -911,36 +913,39 @@ export class Parser {
 
   ExprNode unary() {
     const Token* op {previous_};
-    return std::make_shared<Expressions::Unary>(RULES[previous_->type].fn_name, op, parse_expression(Precedence::PREFIX));
+    return std::make_shared<Expressions::Unary>(op, RULES[previous_->type].fn_name, op, parse_expression(Precedence::PREFIX));
   }
 
   ExprNode prefix_not() {
     const Token* op {previous_};
-    return std::make_shared<Expressions::Unary>("!", op, parse_expression(Precedence::NOT));
+    return std::make_shared<Expressions::Unary>(op, "!", op, parse_expression(Precedence::NOT));
   }
 
   ExprNode print() {
-    return std::make_shared<Expressions::Print>(previous_, previous_->type == TOKEN_PRINT_ERROR, parse_expression(Precedence::PRINT));
+    const Token* start_token {previous_};
+    return std::make_shared<Expressions::Print>(start_token, start_token->type == TOKEN_PRINT_ERROR, parse_expression(Precedence::PRINT));
   }
 
   // Primary/atom --------------------------------------------------
 
   ExprNode collection() {
+    const Token* start_token {previous_};
     if (match(TOKEN_RIGHT_BRACKET)) // Empty list.
-      return std::make_shared<Expressions::List>(std::vector<ExprNode> {});
+      return std::make_shared<Expressions::List>(start_token, std::vector<ExprNode> {});
     if (match(TOKEN_RIGHT_ARROW)) { // Empty map.
       expect(TOKEN_RIGHT_BRACKET, "Expecting ']'; a map collection with no key, '[->]', can't have a value either");
-      return std::make_shared<Expressions::Map>(std::vector<std::string> {}, std::vector<ExprNode> {});
+      return std::make_shared<Expressions::Map>(start_token, std::vector<std::string> {}, std::vector<ExprNode> {});
     }
 
     const ExprNode first_item {parse_expression()};
 
     if (check(TOKEN_RIGHT_ARROW))
-      return map(first_item);
-    return list(first_item);
+      return map(start_token, first_item);
+    return list(start_token, first_item);
   }
 
   ExprNode lambda() {
+    const Token* start_token {previous_};
     // We can reach this point from either a lambda call or a lambda literal.
     // In the case of a lambda call, the '{' will already be consumed; in a standard lambda, only 'fun' will be consumed.
     if (previous_->type != TOKEN_LEFT_BRACE) match(TOKEN_LEFT_BRACE);
@@ -980,7 +985,7 @@ export class Parser {
       }
 
       expect(TOKEN_RIGHT_BRACE, "Expecting '}'");
-      return std::make_shared<Expressions::Lambda>(params, body);
+      return std::make_shared<Expressions::Lambda>(start_token, params, body);
     }
 
     // Block lambda.
@@ -993,10 +998,11 @@ export class Parser {
       : block_or_statement()                                                      // or a statement.
     };
 
-    return std::make_shared<Expressions::Lambda>(params, body);
+    return std::make_shared<Expressions::Lambda>(start_token, params, body);
   }
 
   ExprNode string_interpolation() {
+    const Token* start_token {previous_};
     const auto start {std::any_cast<std::string>(previous_->value)};
     std::vector<ExprNode> expressions {};
     std::vector<std::string> end_strings {};
@@ -1014,18 +1020,18 @@ export class Parser {
       }
     } while (match(TOKEN_INTERPOLATION));
 
-    return std::make_shared<Expressions::Interpolation>(start, expressions, end_strings);
+    return std::make_shared<Expressions::Interpolation>(start_token, start, expressions, end_strings);
   }
 
   // ReSharper disable once CppMemberFunctionMayBeConst because it needs to match the PrefixFn signature.
   ExprNode literal() {
     switch (previous_->type) {
-      case TOKEN_TRUE: return std::make_shared<Expressions::Boolean>(true);
-      case TOKEN_FALSE: return std::make_shared<Expressions::Boolean>(false);
-      case TOKEN_NIL: return std::make_shared<Expressions::Nil>();
-      case TOKEN_NUMBER: return std::make_shared<Expressions::Number>(std::any_cast<double>(previous_->value));
-      case TOKEN_STRING: return std::make_shared<Expressions::String>(std::any_cast<std::string>(previous_->value));
-      case TOKEN_CHAR: return std::make_shared<Expressions::Char>(std::any_cast<char>(previous_->value));
+      case TOKEN_TRUE: return std::make_shared<Expressions::Boolean>(previous_, true);
+      case TOKEN_FALSE: return std::make_shared<Expressions::Boolean>(previous_, false);
+      case TOKEN_NIL: return std::make_shared<Expressions::Nil>(previous_);
+      case TOKEN_NUMBER: return std::make_shared<Expressions::Number>(previous_, std::any_cast<double>(previous_->value));
+      case TOKEN_STRING: return std::make_shared<Expressions::String>(previous_, std::any_cast<std::string>(previous_->value));
+      case TOKEN_CHAR: return std::make_shared<Expressions::Char>(previous_, std::any_cast<char>(previous_->value));
       default: throw std::logic_error {"unreachable"};
     }
   }
@@ -1043,13 +1049,14 @@ export class Parser {
   }
 
   ExprNode grouping() {
+    const Token* start_token {previous_};
     Diagnostic start_context {diagnostic_from_token("To match this one", previous_, Diagnostic::NOTE)};
-    const auto grouping {std::make_shared<Expressions::Grouping>(parse_expression())};
+    const auto grouping {std::make_shared<Expressions::Grouping>(start_token, parse_expression())};
     expect(TOKEN_RIGHT_PAREN, "Expecting a closing parenthesis", nullptr, start_context);
     return grouping;
   }
 
-  ExprNode list(ExprNode first_item) {
+  ExprNode list(const Token* start_token, ExprNode first_item) {
     std::vector items {std::move(first_item)};
     if (match(TOKEN_COMMA)) {
       std::vector other {parse_list<ExprNode>(TOKEN_RIGHT_BRACKET, [this] { return parse_expression(); })};
@@ -1057,10 +1064,10 @@ export class Parser {
     }
     expect(TOKEN_RIGHT_BRACKET, "Expecting ']' after list");
 
-    return std::make_shared<Expressions::List>(items);
+    return std::make_shared<Expressions::List>(start_token, items);
   }
 
-  ExprNode map(const ExprNode& first_item) {
+  ExprNode map(const Token* start_token, const ExprNode& first_item) {
     std::vector<std::string> keys {};
     std::vector<ExprNode> values {};
 
@@ -1082,7 +1089,7 @@ export class Parser {
         }
 
         if (const auto var {std::dynamic_pointer_cast<Expressions::Variable>(key)}) {
-          keys.emplace_back(var->identifier->src_string);
+          keys.emplace_back(var->start_token->src_string);
           return;
         }
 
@@ -1109,7 +1116,7 @@ export class Parser {
 
     expect(TOKEN_RIGHT_BRACKET, "Expecting ']' after map");
 
-    return std::make_shared<Expressions::Map>(keys, values);
+    return std::make_shared<Expressions::Map>(start_token, keys, values);
   }
 
   //////////////////////////////////////////////////////////////////////
@@ -1277,7 +1284,7 @@ export class Parser {
     /* TOKEN_FUN            */ PREFIX_RULE(lambda),
     /* TOKEN_IF             */ INFIX_RULE(if_expr, IF),
     /* TOKEN_IN             */ INFIX_METHOD(binary, "in", IN),
-    /* TOKEN_IS             */ INFIX_METHOD(binary_is, "", IS), // TODO: Is is not a method.
+    /* TOKEN_IS             */ INFIX_RULE(binary_is, IS),
     /* TOKEN_NAMESPACE      */ UNUSED,
     /* TOKEN_NIL            */ PREFIX_RULE(literal),
     /* TOKEN_NOT            */ BOTH(prefix_not, infix_not, IN),

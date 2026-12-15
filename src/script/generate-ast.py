@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List, Optional
 
@@ -56,6 +56,7 @@ class NodeCategory:
   namespace: str
   suffix: str  # "stmt" or "expr"
   types: List[NodeType]
+  shared_fields: List[Field] = field(default_factory=list)
 
 @dataclass
 class Spec:
@@ -113,8 +114,11 @@ def load_spec(path: Optional[Path]) -> Spec:
   statements = parse_types(raw.get("statements"))
   expressions = parse_types(raw.get("expressions"))
 
-  stmt_category = NodeCategory(label="Stmt", namespace=namespaces["statements"], suffix="stmt", types=statements)
-  expr_category = NodeCategory(label="Expr", namespace=namespaces["expressions"], suffix="expr", types=expressions)
+  shared_fields = raw.get("shared_fields", {})
+  stmt_category = NodeCategory(label="Stmt", namespace=namespaces["statements"], suffix="stmt", types=statements,
+                               shared_fields=parse_fields(shared_fields.get("statements", [])))
+  expr_category = NodeCategory(label="Expr", namespace=namespaces["expressions"], suffix="expr", types=expressions,
+                               shared_fields=parse_fields(shared_fields.get("expressions", [])))
 
   return Spec(includes=includes, imports=imports, aliases=aliases, namespaces=namespaces, statements=stmt_category, expressions=expr_category)
 
@@ -234,27 +238,36 @@ def render_base_nodes(categories: List[NodeCategory]) -> str:
         f"  R accept({category.label}Visitor<R>& visitor) {{",
         f"    return std::any_cast<R>(accept(static_cast<{category.label}VisitorAny&>(visitor)));",
         "  }",
-        "\n  mutable TypeId type {};\n" if category.label == "Expr" else "",
-        f"  virtual ~{category.label}() = default;",
-        "};",
-        "",
+        "\n  mutable TypeId type {};" if category.label == "Expr" else "",
       ]
     )
+    if category.shared_fields:
+      lines.extend(f"  const {shared.type} {shared.name} {{}};" for shared in category.shared_fields)
+      params = ", ".join(shared.ctor_param() for shared in category.shared_fields)
+      initializers = ", ".join(f"{shared.name} {{{shared.init_expr()}}}" for shared in category.shared_fields)
+      ctor_prefix = "explicit " if len(category.shared_fields) == 1 else ""
+      lines.extend(["", f"  {ctor_prefix}{category.label}({params}) : {initializers} {{}}", ""])
+    lines.extend([f"  virtual ~{category.label}() = default;", "};", ""])
   return "\n".join(lines).rstrip()
 
 def render_aliases(aliases: List[str]) -> str:
   return "\n".join(aliases)
 
 def render_node_class(category: NodeCategory, node: NodeType) -> str:
-  params = ", ".join(field.ctor_param() for field in node.fields)
-  initializers = ", ".join(f"{field.name} {{{field.init_expr()}}}" for field in node.fields)
+  fields = category.shared_fields + node.fields
+  params = ", ".join(shared.ctor_param() for shared in fields)
+  initializers = []
+  if category.shared_fields:
+    args = ", ".join(shared.init_expr() for shared in category.shared_fields)
+    initializers.append(f"{category.label} {{{args}}}")
+  initializers.extend(f"{f.name} {{{f.init_expr()}}}" for f in node.fields)
   lines = [
     f"export class {category.namespace}::{node.name} : public {category.label} {{",
     "  public:",
   ]
-  ctor_prefix = "explicit " if len(node.fields) == 1 else ""
+  ctor_prefix = "explicit " if len(fields) == 1 else ""
   if initializers:
-    constructor = f"  {ctor_prefix}{node.name}({params}) : {initializers} {{}}"
+    constructor = f"  {ctor_prefix}{node.name}({params}) : {', '.join(initializers)} {{}}"
   else:
     constructor = f"  {node.name}() = default;"
   lines.append(constructor)
@@ -268,8 +281,8 @@ def render_node_class(category: NodeCategory, node: NodeType) -> str:
   lines.append(f"    visitor.visit_{suffix}(*this);")
   lines.append("  }")
   lines.append("")
-  for field in node.fields:
-    lines.append(f"  const {field.type} {field.name} {{}};")
+  for f in node.fields:
+    lines.append(f"  const {f.type} {f.name} {{}};")
   lines.append("};")
   return "\n".join(lines)
 

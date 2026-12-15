@@ -40,6 +40,7 @@ export namespace Expressions {
   class Logical;
   class Comparison;
   class If;
+  class Is;
   class Assignment;
   class Call;
   class Subscript;
@@ -94,6 +95,7 @@ export class ExprVisitorVoid {
   virtual void visit_logical_expr(const Expressions::Logical& expr) = 0;
   virtual void visit_comparison_expr(const Expressions::Comparison& expr) = 0;
   virtual void visit_if_expr(const Expressions::If& expr) = 0;
+  virtual void visit_is_expr(const Expressions::Is& expr) = 0;
   virtual void visit_assignment_expr(const Expressions::Assignment& expr) = 0;
   virtual void visit_call_expr(const Expressions::Call& expr) = 0;
   virtual void visit_subscript_expr(const Expressions::Subscript& expr) = 0;
@@ -150,6 +152,7 @@ export class ExprVisitorAny {
   virtual std::any visit_logical_expr_any(const Expressions::Logical& expr) = 0;
   virtual std::any visit_comparison_expr_any(const Expressions::Comparison& expr) = 0;
   virtual std::any visit_if_expr_any(const Expressions::If& expr) = 0;
+  virtual std::any visit_is_expr_any(const Expressions::Is& expr) = 0;
   virtual std::any visit_assignment_expr_any(const Expressions::Assignment& expr) = 0;
   virtual std::any visit_call_expr_any(const Expressions::Call& expr) = 0;
   virtual std::any visit_subscript_expr_any(const Expressions::Subscript& expr) = 0;
@@ -280,6 +283,7 @@ class ExprVisitor : public ExprVisitorAny {
   virtual R visit_logical_expr(const Expressions::Logical& expr) = 0;
   virtual R visit_comparison_expr(const Expressions::Comparison& expr) = 0;
   virtual R visit_if_expr(const Expressions::If& expr) = 0;
+  virtual R visit_is_expr(const Expressions::Is& expr) = 0;
   virtual R visit_assignment_expr(const Expressions::Assignment& expr) = 0;
   virtual R visit_call_expr(const Expressions::Call& expr) = 0;
   virtual R visit_subscript_expr(const Expressions::Subscript& expr) = 0;
@@ -316,6 +320,10 @@ class ExprVisitor : public ExprVisitorAny {
 
   std::any visit_if_expr_any(const Expressions::If& expr) final {
     return visit_if_expr(expr);
+  }
+
+  std::any visit_is_expr_any(const Expressions::Is& expr) final {
+    return visit_is_expr(expr);
   }
 
   std::any visit_assignment_expr_any(const Expressions::Assignment& expr) final {
@@ -426,6 +434,9 @@ class Expr {
   }
 
   mutable TypeId type {};
+  const Token* start_token {};
+
+  explicit Expr(const Token* start_token) : start_token {start_token} {}
 
   virtual ~Expr() = default;
 };
@@ -752,7 +763,7 @@ export class Statements::Pass : public Stmt {
 // Expressions --------------------------------------------------
 export class Expressions::Binary : public Expr {
   public:
-  Binary(std::string fn_name, const Token* op, ExprNode left, ExprNode right) : fn_name {std::move(fn_name)}, op {op}, left {std::move(left)}, right {std::move(right)} {}
+  Binary(const Token* start_token, std::string fn_name, const Token* op, ExprNode left, ExprNode right) : Expr {start_token}, fn_name {std::move(fn_name)}, op {op}, left {std::move(left)}, right {std::move(right)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_binary_expr_any(*this);
@@ -770,7 +781,7 @@ export class Expressions::Binary : public Expr {
 
 export class Expressions::Logical : public Expr {
   public:
-  Logical(const Token* op, ExprNode left, ExprNode right) : op {op}, left {std::move(left)}, right {std::move(right)} {}
+  Logical(const Token* start_token, const Token* op, ExprNode left, ExprNode right) : Expr {start_token}, op {op}, left {std::move(left)}, right {std::move(right)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_logical_expr_any(*this);
@@ -787,7 +798,7 @@ export class Expressions::Logical : public Expr {
 
 export class Expressions::Comparison : public Expr {
   public:
-  Comparison(std::vector<std::pair<const Token*, std::string>> fn_names, std::vector<ExprNode> expressions) : fn_names {std::move(fn_names)}, expressions {std::move(expressions)} {}
+  Comparison(const Token* start_token, std::vector<std::pair<const Token*, std::string>> fn_names, std::vector<ExprNode> expressions) : Expr {start_token}, fn_names {std::move(fn_names)}, expressions {std::move(expressions)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_comparison_expr_any(*this);
@@ -803,7 +814,7 @@ export class Expressions::Comparison : public Expr {
 
 export class Expressions::If : public Expr {
   public:
-  If(ExprNode condition, ExprNode then, ExprNode else_expr) : condition {std::move(condition)}, then {std::move(then)}, else_expr {std::move(else_expr)} {}
+  If(const Token* start_token, ExprNode condition, ExprNode then, ExprNode else_expr) : Expr {start_token}, condition {std::move(condition)}, then {std::move(then)}, else_expr {std::move(else_expr)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_if_expr_any(*this);
@@ -818,9 +829,26 @@ export class Expressions::If : public Expr {
   const ExprNode else_expr {};
 };
 
+export class Expressions::Is : public Expr {
+  public:
+  Is(const Token* start_token, const Token* op, ExprNode left, SyntacticTypePtr checked_type) : Expr {start_token}, op {op}, left {std::move(left)}, checked_type {std::move(checked_type)} {}
+
+  std::any accept(ExprVisitorAny& visitor) override {
+    return visitor.visit_is_expr_any(*this);
+  }
+
+  void accept(ExprVisitorVoid& visitor) override {
+    visitor.visit_is_expr(*this);
+  }
+
+  const Token* op {};
+  const ExprNode left {};
+  const SyntacticTypePtr checked_type {};
+};
+
 export class Expressions::Assignment : public Expr {
   public:
-  Assignment(ExprNode target, ExprNode value) : target {std::move(target)}, value {std::move(value)} {}
+  Assignment(const Token* start_token, ExprNode target, ExprNode value) : Expr {start_token}, target {std::move(target)}, value {std::move(value)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_assignment_expr_any(*this);
@@ -836,7 +864,7 @@ export class Expressions::Assignment : public Expr {
 
 export class Expressions::Call : public Expr {
   public:
-  Call(ExprNode object, std::vector<ExprNode> arguments) : object {std::move(object)}, arguments {std::move(arguments)} {}
+  Call(const Token* start_token, ExprNode object, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, arguments {std::move(arguments)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_call_expr_any(*this);
@@ -852,7 +880,7 @@ export class Expressions::Call : public Expr {
 
 export class Expressions::Subscript : public Expr {
   public:
-  Subscript(ExprNode object, std::vector<ExprNode> arguments) : object {std::move(object)}, arguments {std::move(arguments)} {}
+  Subscript(const Token* start_token, ExprNode object, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, arguments {std::move(arguments)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_subscript_expr_any(*this);
@@ -868,7 +896,7 @@ export class Expressions::Subscript : public Expr {
 
 export class Expressions::Member : public Expr {
   public:
-  Member(ExprNode object, const Token* member, bool is_safe) : object {std::move(object)}, member {member}, is_safe {is_safe} {}
+  Member(const Token* start_token, ExprNode object, const Token* member, bool is_safe) : Expr {start_token}, object {std::move(object)}, member {member}, is_safe {is_safe} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_member_expr_any(*this);
@@ -885,7 +913,7 @@ export class Expressions::Member : public Expr {
 
 export class Expressions::NamespaceMember : public Expr {
   public:
-  NamespaceMember(std::vector<const Token*> namespace_ids, const Token* member) : namespace_ids {std::move(namespace_ids)}, member {member} {}
+  NamespaceMember(const Token* start_token, std::vector<const Token*> namespace_ids, const Token* member) : Expr {start_token}, namespace_ids {std::move(namespace_ids)}, member {member} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_namespace_member_expr_any(*this);
@@ -901,7 +929,7 @@ export class Expressions::NamespaceMember : public Expr {
 
 export class Expressions::Unary : public Expr {
   public:
-  Unary(std::string fn_name, const Token* op, ExprNode expr) : fn_name {std::move(fn_name)}, op {op}, expr {std::move(expr)} {}
+  Unary(const Token* start_token, std::string fn_name, const Token* op, ExprNode expr) : Expr {start_token}, fn_name {std::move(fn_name)}, op {op}, expr {std::move(expr)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_unary_expr_any(*this);
@@ -918,7 +946,7 @@ export class Expressions::Unary : public Expr {
 
 export class Expressions::Interpolation : public Expr {
   public:
-  Interpolation(std::string start, std::vector<ExprNode> expressions, std::vector<std::string> end_strings) : start {std::move(start)}, expressions {std::move(expressions)}, end_strings {std::move(end_strings)} {}
+  Interpolation(const Token* start_token, std::string start, std::vector<ExprNode> expressions, std::vector<std::string> end_strings) : Expr {start_token}, start {std::move(start)}, expressions {std::move(expressions)}, end_strings {std::move(end_strings)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_interpolation_expr_any(*this);
@@ -935,7 +963,7 @@ export class Expressions::Interpolation : public Expr {
 
 export class Expressions::Lambda : public Expr {
   public:
-  Lambda(std::vector<Param> params, StmtNode body) : params {std::move(params)}, body {std::move(body)} {}
+  Lambda(const Token* start_token, std::vector<Param> params, StmtNode body) : Expr {start_token}, params {std::move(params)}, body {std::move(body)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_lambda_expr_any(*this);
@@ -951,7 +979,7 @@ export class Expressions::Lambda : public Expr {
 
 export class Expressions::Grouping : public Expr {
   public:
-  explicit Grouping(ExprNode expr) : expr {std::move(expr)} {}
+  Grouping(const Token* start_token, ExprNode expr) : Expr {start_token}, expr {std::move(expr)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_grouping_expr_any(*this);
@@ -966,7 +994,7 @@ export class Expressions::Grouping : public Expr {
 
 export class Expressions::List : public Expr {
   public:
-  explicit List(std::vector<ExprNode> items) : items {std::move(items)} {}
+  List(const Token* start_token, std::vector<ExprNode> items) : Expr {start_token}, items {std::move(items)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_list_expr_any(*this);
@@ -981,7 +1009,7 @@ export class Expressions::List : public Expr {
 
 export class Expressions::Map : public Expr {
   public:
-  Map(std::vector<std::string> keys, std::vector<ExprNode> values) : keys {std::move(keys)}, values {std::move(values)} {}
+  Map(const Token* start_token, std::vector<std::string> keys, std::vector<ExprNode> values) : Expr {start_token}, keys {std::move(keys)}, values {std::move(values)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_map_expr_any(*this);
@@ -997,7 +1025,7 @@ export class Expressions::Map : public Expr {
 
 export class Expressions::Number : public Expr {
   public:
-  explicit Number(double value) : value {value} {}
+  Number(const Token* start_token, double value) : Expr {start_token}, value {value} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_number_expr_any(*this);
@@ -1012,7 +1040,7 @@ export class Expressions::Number : public Expr {
 
 export class Expressions::Boolean : public Expr {
   public:
-  explicit Boolean(bool value) : value {value} {}
+  Boolean(const Token* start_token, bool value) : Expr {start_token}, value {value} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_boolean_expr_any(*this);
@@ -1027,7 +1055,7 @@ export class Expressions::Boolean : public Expr {
 
 export class Expressions::Nil : public Expr {
   public:
-  Nil() = default;
+  explicit Nil(const Token* start_token) : Expr {start_token} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_nil_expr_any(*this);
@@ -1041,7 +1069,7 @@ export class Expressions::Nil : public Expr {
 
 export class Expressions::Char : public Expr {
   public:
-  explicit Char(char value) : value {value} {}
+  Char(const Token* start_token, char value) : Expr {start_token}, value {value} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_char_expr_any(*this);
@@ -1056,7 +1084,7 @@ export class Expressions::Char : public Expr {
 
 export class Expressions::String : public Expr {
   public:
-  explicit String(std::string value) : value {std::move(value)} {}
+  String(const Token* start_token, std::string value) : Expr {start_token}, value {std::move(value)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_string_expr_any(*this);
@@ -1071,7 +1099,7 @@ export class Expressions::String : public Expr {
 
 export class Expressions::Variable : public Expr {
   public:
-  explicit Variable(const Token* identifier) : identifier {identifier} {}
+  explicit Variable(const Token* start_token) : Expr {start_token} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_variable_expr_any(*this);
@@ -1081,12 +1109,11 @@ export class Expressions::Variable : public Expr {
     visitor.visit_variable_expr(*this);
   }
 
-  const Token* identifier {};
 };
 
 export class Expressions::This : public Expr {
   public:
-  explicit This(const Token* identifier) : identifier {identifier} {}
+  explicit This(const Token* start_token) : Expr {start_token} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_this_expr_any(*this);
@@ -1096,12 +1123,11 @@ export class Expressions::This : public Expr {
     visitor.visit_this_expr(*this);
   }
 
-  const Token* identifier {};
 };
 
 export class Expressions::Super : public Expr {
   public:
-  explicit Super(const Token* identifier) : identifier {identifier} {}
+  explicit Super(const Token* start_token) : Expr {start_token} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_super_expr_any(*this);
@@ -1111,12 +1137,11 @@ export class Expressions::Super : public Expr {
     visitor.visit_super_expr(*this);
   }
 
-  const Token* identifier {};
 };
 
 export class Expressions::Print : public Expr {
   public:
-  Print(const Token* token, bool is_error, ExprNode expr) : token {token}, is_error {is_error}, expr {std::move(expr)} {}
+  Print(const Token* start_token, bool is_error, ExprNode expr) : Expr {start_token}, is_error {is_error}, expr {std::move(expr)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_print_expr_any(*this);
@@ -1126,7 +1151,6 @@ export class Expressions::Print : public Expr {
     visitor.visit_print_expr(*this);
   }
 
-  const Token* token {};
   const bool is_error {};
   const ExprNode expr {};
 };
