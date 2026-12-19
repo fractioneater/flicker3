@@ -864,7 +864,7 @@ export class Expressions::Assignment : public Expr {
 
 export class Expressions::Call : public Expr {
   public:
-  Call(const Token* start_token, ExprNode object, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, arguments {std::move(arguments)} {}
+  Call(const Token* start_token, ExprNode object, const Token* opening_parenthesis, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, opening_parenthesis {opening_parenthesis}, arguments {std::move(arguments)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_call_expr_any(*this);
@@ -875,6 +875,7 @@ export class Expressions::Call : public Expr {
   }
 
   const ExprNode object {};
+  const Token* opening_parenthesis {};
   const std::vector<ExprNode> arguments {};
 };
 

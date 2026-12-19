@@ -419,13 +419,15 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       // Individual error cases handled here.
       if (matches.empty()) {
         const Diagnostic context {
-          std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
+          option_strings.empty()
+          ? "Possible signatures: none"
+          : std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
           Diagnostic::NOTE
         };
         report_error(std::format("{} arguments do not match any valid parameter signatures", argument_description), where, Diagnostic::ERROR, &context);
       } else {
         // If two options are equal candidates, there's a problem.
-        report_error("Ambiguous signature", nullptr); // TODO: Where?
+        report_error("Can't determine which signature is being called", where);
       }
 
       return {};
@@ -800,7 +802,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         expr.type = return_type;
       } else {
         report_error(
-          "Function does not accept these arguments", nullptr // TODO: Where?
+          "Function does not accept these arguments", expr.opening_parenthesis
         );
         expr.type = TypeId {};
       }
@@ -817,7 +819,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         }
       );
 
-      expr.type = ensure_matching_parameter_list("Function", overload_fns, arg_types, nullptr);
+      expr.type = ensure_matching_parameter_list("Function", overload_fns, arg_types, expr.opening_parenthesis);
     }
   }
 

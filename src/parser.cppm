@@ -869,15 +869,17 @@ export class Parser {
   }
 
   ExprNode call(const ExprNode& expr) {
+    const Token* left_paren {previous_};
     Diagnostic start_context {diagnostic_from_token("To match this one", previous_, Diagnostic::NOTE)};
     std::vector args {parse_list<ExprNode>(TOKEN_RIGHT_PAREN, [this] { return parse_expression(); })};
     expect(TOKEN_RIGHT_PAREN, "Expecting a closing parenthesis ')'", nullptr, start_context);
 
-    return std::make_shared<Expressions::Call>(expr->start_token, expr, args);
+    return std::make_shared<Expressions::Call>(expr->start_token, expr, left_paren, args);
   }
 
   ExprNode lambda_call(const ExprNode& expr) {
-    return std::make_shared<Expressions::Call>(expr->start_token, expr, std::vector {lambda()});
+    const Token* left_bracket {previous_};
+    return std::make_shared<Expressions::Call>(expr->start_token, expr, left_bracket, std::vector {lambda()});
   }
 
   ExprNode subscript(const ExprNode& expr) {

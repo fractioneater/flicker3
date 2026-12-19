@@ -161,6 +161,7 @@
 		}, {
 			"name": "Call", "fields": [
 				{"type": "ExprNode", "name": "object", "move": true},
+				{"type": "Token*", "name": "opening_parenthesis"},
 				{"type": "std::vector<ExprNode>", "name": "arguments", "move": true}
 			]
 		}, {

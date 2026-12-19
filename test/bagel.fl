@@ -19,3 +19,5 @@ carbohydrate(g())
 
 val t = g() if 3 == 2 ##
   else "banana"
+
+carbohydrate()
