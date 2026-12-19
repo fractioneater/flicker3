@@ -540,17 +540,21 @@ a(PopcornMachine(...))
 
 Of course, this still requires a little more thought.
 
-Okay, change of plans. Multiple dispatch in a statically typed language is possible, but would not be easy to implement. So I'll set this aside and maybe 
+Okay, change of plans. Multiple dispatch in a statically typed language is possible, but would not be easy to implement. So I'll set this aside and maybe
 come back to it eventually. We'll see.
 
 ## December 2, 2026
 
 This is my motivational entry to get back on track and hopefully make something work before the end of the year.
 
-I've done my best to get back into where I left off, which was `visit_call_expr` of the Analyzer. Standard functions (which I don't think will show up) are 
+I've done my best to get back into where I left off, which was `visit_call_expr` of the Analyzer. Standard functions (which I don't think will show up) are
 handled properly when called now, and overloaded functions are mostly correct with one key flaw: their return type is completely ignored.
 
-I've also noticed and fixed a few bugs, like duplicate errors caused by return type checking not stopping on invalid types and lists resizing themselves 
+I've also noticed and fixed a few bugs, like duplicate errors caused by return type checking not stopping on invalid types and lists resizing themselves
 instead of just reserving the desired number of spaces.
 
 Time to keep working!
+
+## December 14 – 19, 2026
+
+Advent of Code is very much over by now. A couple of TODOs have been resolved related to `is` expressions, `if` expressions, and error reporting.

@@ -1,3 +1,5 @@
+using "test/bagel2.fl" for *
+
 class Parent
   init do pass
 
@@ -14,3 +16,6 @@ fun g() -> ChildB
   print 3
 
 carbohydrate(g())
+
+val t = g() if 3 == 2 ##
+  else "banana"

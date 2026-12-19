@@ -17,15 +17,12 @@ import std;
 
 #define VISIT accept(*this)
 #define ARENA (host_.type_arena())
+#define LAST_SCOPE (scopes_.size() - 1)
 
 struct ScopeFrame {
-  /**
-   * The symbols (objects, types, and namespaces) defined in the scope.
-   */
+  /** The symbols (objects, types, and namespaces) defined in the scope. */
   SymbolTable locals {};
-  /**
-   * Objects, types, and namespaces imported into the scope. These will not be exported, even if their name is requested to be.
-   */
+  /** Objects, types, and namespaces imported into the scope. These will not be exported, even if their name is requested to be. */
   SymbolTable imports {};
   /**
    * Arena ID for the current class, if the scope is for a class instead of a block.
@@ -52,6 +49,8 @@ struct FunctionFrame {
    */
   std::vector<std::pair<TypeId, const Token*>> returns {};
 };
+
+enum class SymbolKind { OBJECT, TYPE, NAMESPACE };
 
 // Tiny interface for some fun exceptions.
 enum class ExceptionKind { REDECLARED_NAME, SHADOWED_NAME };
@@ -85,17 +84,110 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       diagnostics_.emplace_back(message, severity, context);
   }
 
+  /**
+   * Searches symbol tables, traversing outward, throwing an error if a name is redeclared and producing a warning if a name is shadowed.
+   * @param kind What's being searched for: object, type, or namespace
+   * @param name Name to check for duplicates of
+   * @param target_scope ID in the scopes vector of the innermost scope to be searched
+   */
+  void check_duplicate_name(SymbolKind kind, const std::string& name, std::size_t target_scope) const {
+    for (std::size_t i {target_scope + 1}; i-- > 0;) {
+      const auto& scope {scopes_[i]};
+      bool contains {};
+      switch (kind) {
+        case SymbolKind::OBJECT: contains = scope.locals.objects.contains(name) || scope.imports.objects.contains(name);
+          break;
+        case SymbolKind::TYPE: contains = scope.locals.types.contains(name) || scope.imports.types.contains(name);
+          break;
+        case SymbolKind::NAMESPACE: contains = scope.locals.namespaces.contains(name) || scope.imports.namespaces.contains(name);
+          break;
+      }
+      if (contains) throw AnalyzerException {i == target_scope ? ExceptionKind::REDECLARED_NAME : ExceptionKind::SHADOWED_NAME};
+    }
+  }
+
+  /**
+   * Checks for duplicate names, handles error reporting, and calls a lambda to create symbol table entries.
+   * @tparam Action Lambda type for [action]
+   * @param kind For error reporting: whether an object, type, or namespace is being added
+   * @param token Token for error location
+   * @param name Symbol name to add (could be different from the token source string)
+   * @param target Scope ID in scopes_
+   * @param action Lambda containing the try_emplace into the symbol table
+   * @param imported Whether this is an import or local var
+   */
+  template <typename Action>
+  void symbol_table_add(SymbolKind kind, const Token* token, const std::string& name, std::size_t target, Action action, bool imported = false) {
+    try {
+      check_duplicate_name(kind, name, target);
+    } catch (const AnalyzerException& e) {
+      const char* noun {};
+      switch (kind) {
+        case SymbolKind::OBJECT: noun = "an object";
+          break;
+        case SymbolKind::TYPE: noun = "a type";
+          break;
+        case SymbolKind::NAMESPACE: noun = "a namespace";
+          break;
+      }
+      const bool redeclared {e.kind == ExceptionKind::REDECLARED_NAME};
+      const std::string subject {imported ? std::format("Import '{}'", name) : "Name"};
+      const std::string message {
+        std::format(
+          "{} {} {} declaration {}", subject,
+          redeclared ? "conflicts with" : "shadows", noun,
+          redeclared ? "in this scope" : "from another scope"
+        )
+      };
+      const Diagnostic tip {"Use '->' to create an import alias: using \"...\" for a -> b", Diagnostic::NOTE};
+      report_error(message, token, redeclared ? Diagnostic::ERROR : Diagnostic::WARNING, imported ? &tip : nullptr);
+      if (redeclared) return;
+    }
+    action();
+  }
+
+  void add_object_safe(const Token* token, ObjectSymbol symbol, std::optional<std::size_t> scope = std::nullopt) {
+    const std::size_t target {scope.value_or(LAST_SCOPE)};
+    const std::string name {token->src_string};
+    symbol_table_add(SymbolKind::OBJECT, token, name, target, [&] { scopes_[target].locals.objects.try_emplace(name, symbol); });
+  }
+
+  void add_type_safe(const Token* token, TypeId type, std::optional<std::size_t> scope = std::nullopt) {
+    const std::size_t target {scope.value_or(LAST_SCOPE)};
+    const std::string name {token->src_string};
+    symbol_table_add(SymbolKind::TYPE, token, name, target, [&] { scopes_[target].locals.types.try_emplace(name, type); });
+  }
+
+  void add_namespace_safe(const Token* token, const Namespace& ns, const std::optional<std::string>& name = std::nullopt) {
+    const std::string actual_name {name.value_or(std::string {token->src_string})};
+    const std::size_t target {LAST_SCOPE};
+    symbol_table_add(SymbolKind::NAMESPACE, token, actual_name, target, [&] { scopes_[target].locals.namespaces.try_emplace(actual_name, ns); });
+  }
+
+  void import_object_safe(const Token* token, const std::string& name, ObjectSymbol symbol) {
+    const std::size_t target {LAST_SCOPE};
+    symbol_table_add(SymbolKind::OBJECT, token, name, target, [&] { scopes_[target].imports.objects.try_emplace(name, symbol); }, true);
+  }
+
+  void import_type_safe(const Token* token, const std::string& name, TypeId type) {
+    const std::size_t target {LAST_SCOPE};
+    symbol_table_add(SymbolKind::TYPE, token, name, target, [&] { scopes_[target].imports.types.try_emplace(name, type); }, true);
+  }
+
+  void import_namespace_safe(const Token* token, const std::string& name, Namespace ns) {
+    const std::size_t target {LAST_SCOPE};
+    symbol_table_add(SymbolKind::NAMESPACE, token, name, target, [&] { scopes_[target].imports.namespaces.try_emplace(name, std::move(ns)); }, true);
+  }
+
   // Statements --------------------------------------------------
 
   void visit_program_stmt(const Statements::Program& stmt) override {
     // Scope is already created!
-    // TODO: Scan declarations to allow recursion.
     for (const auto& s : stmt.items) s->VISIT;
   }
 
   void visit_block_stmt(const Statements::Block& stmt) override {
     begin_scope();
-    // TODO: Scan declarations to allow recursion.
     for (const auto& s : stmt.statements) s->VISIT;
     end_scope();
   }
@@ -146,15 +238,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
             return {OverloadResult::Kind::UPDATE, new_set};
           }
         } else {
-          // If it's defined as something other than an overload, give an error just like add_object_safe would.
-          try {
-            check_duplicate_name(SymbolKind::OBJECT, name);
-          } catch (AnalyzerException& e) {
-            if (e.kind == ExceptionKind::REDECLARED_NAME)
-              report_error("Name has already been declared in this scope", identifier, Diagnostic::ERROR);
-            else if (e.kind == ExceptionKind::SHADOWED_NAME)
-              report_error("Name shadows a declaration from another scope", identifier, Diagnostic::WARNING);
-          }
+          // If it's defined as something other than an overload, give an error through this centralized function.
+          // Note that this doesn't actually add anything (because the lambda is empty).
+          symbol_table_add(SymbolKind::OBJECT, identifier, name, LAST_SCOPE, [] {});
         }
         return {OverloadResult::Kind::ALREADY_HANDLED, {}};
       }
@@ -182,26 +268,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
 
     // Store return type as state.
-    // In case of a Unit-returning function, this'll be nullopt. It may be invalid if resolve_syntactic_type() encounters an error.
-    std::optional return_type {stmt.return_type ? resolve_syntactic_type(stmt.return_type) : std::optional<TypeId> {std::nullopt}};
-    // And it no longer can be invalid.
-    if (return_type.has_value() && !return_type.value()) return_type = std::nullopt;
-
-    functions_.emplace_back();
-    // Function body
-    stmt.body->VISIT;
-    for (const auto& [ret , where] : functions_.back().returns) {
-      if (return_type.has_value() && ret && ret != return_type)
-        report_error("Return type mismatch", where + 1);
-    }
-
-    // If there's no value given, infer instead of going straight to unit.
-    if (!return_type) return_type = host_.core_types().any_t; // TODO: Find supertype for all returns. Show warning if it's Any or Any?.
-    // TODO: Error if there's a control path that doesn't return a value.
-
-    // Leave params and function scopes.
-    functions_.pop_back();
-    end_scope();
+    // Explicit return types are required. If there's no value given, it must be Unit. This may be invalid if resolve_syntactic_type() encounters an error.
+    std::optional return_type {stmt.return_type ? resolve_syntactic_type(stmt.return_type) : host_.core_types().unit_t};
+    if (return_type.has_value() && !return_type) return_type = std::nullopt;
+    // And now return_type is either an actual type (could be Unit) or std::nullopt if an error was found.
 
     // Define the function signature and attempt to overload it.
     const Function signature {param_types, return_type.value_or(host_.core_types().unit_t)};
@@ -216,9 +286,23 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       // Symbol does not exist; create a new overload set.
       add_object_safe(
         stmt.identifier,
-        {false, ARENA.add(OverloadSet {name, {sig_id}})}
+        {false, ARENA.add(OverloadSet {name, {sig_id}})}, LAST_SCOPE - 1
       );
     }
+
+    functions_.emplace_back();
+    // Function body
+    stmt.body->VISIT;
+    for (const auto& [ret , where] : functions_.back().returns) {
+      if (return_type.has_value() && ret && ret != return_type)
+        report_error("Return type mismatch", where + 1);
+    }
+
+    // TODO: Error if there's a control path that doesn't return a value.
+
+    // Leave params and function scopes.
+    functions_.pop_back();
+    end_scope();
   }
 
   void visit_method_stmt(const Statements::Method& stmt) override {
@@ -241,7 +325,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       if (return_type.has_value() && ret && ret != return_type)
         report_error("Return type mismatch", where + 1);
     }
-    if (!return_type) return_type = host_.core_types().any_t; // TODO + TODO (see function).
+
+    // Just like in function(), implicit return types are not allowed (unless it's Unit).
+    if (!return_type) return_type = host_.core_types().unit_t;
+    // TODO: Error if a control flow path doesn't return a value
 
     functions_.pop_back();
     end_scope();
@@ -351,9 +438,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // Create the class type, but we won't define it in the scope yet.
     const TypeId t {ARENA.new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
 
-    ScopeFrame& class_containing_scope {scopes_.back()};
+    const std::size_t class_containing_scope {LAST_SCOPE};
     begin_scope();
-    ScopeFrame& class_scope {scopes_.back()};
+    const std::size_t class_scope {LAST_SCOPE};
 
     // Define type params.
     for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter)
@@ -451,15 +538,16 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       for (const auto& it : stmt.namespace_items) it->VISIT;
       // Namespace definitions are treated as imports to the class.
       const auto& [o, t, n] {scopes_.back().locals};
-      class_scope.imports.objects    = o;
-      class_scope.imports.types      = t;
-      class_scope.imports.namespaces = n;
+      scopes_[class_scope].imports.objects    = o;
+      scopes_[class_scope].imports.types      = t;
+      scopes_[class_scope].imports.namespaces = n;
       // And then the scope is ended with this, which puts everything into a namespace in the scope outside the class.
       store_scope_as_namespace(class_containing_scope, stmt.identifier);
     }
 
     scopes_.back().class_id = t; // This marks the start of the region where 'this' is allowed.
 
+    // TODO: Bad to have these sequential.
     // This needs to be inside the class scope to make members accessible in the initializer.
     for (const auto& it : stmt.declarations) it->VISIT;
 
@@ -483,7 +571,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_namespace_stmt(const Statements::Namespace& stmt) override {
     begin_scope();
     for (const auto& it : stmt.declarations) it->VISIT;
-    store_scope_as_namespace(scopes_.back(), stmt.identifier);
+    store_scope_as_namespace(LAST_SCOPE, stmt.identifier);
   }
 
   void visit_import_stmt(const Statements::Import& stmt) override {
@@ -508,7 +596,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         import_type_safe(stmt.path, name, type);
       for (const auto& [name, ns] : namespaces)
         import_namespace_safe(stmt.path, name, ns);
-      store_scope_as_namespace(scopes_.back(), stmt.path, name);
+      store_scope_as_namespace(LAST_SCOPE, stmt.path, name);
     } else if (stmt.import_all) {
       // Import all by name.
       // The first (and only) token in stmt.imports is the '.' or '*' character.
@@ -685,8 +773,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   }
 
   void visit_is_expr(const Expressions::Is& expr) override {
-    // TODO NEXT: Not implemented
-    // TODO INVOLVED: Sort out what the right side should be (because I really don't want to make metaclass objects)
+    const auto check {resolve_syntactic_type(expr.checked_type)};
+    if (!check) return;
+    // TODO: I probably want to leave information from this (ie. it can be determined to be true or unknown at compile time, and could type promote).
   }
 
   void visit_assignment_expr(const Expressions::Assignment& expr) override {} // TODO: Not implemented
@@ -976,158 +1065,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
    * @param token Identifier token for error reporting
    * @param name Optional name if different from the error reporting token
    */
-  void store_scope_as_namespace(ScopeFrame& location, const Token* const token, const std::optional<std::string>& name = std::nullopt) {
-    const auto temp {std::make_shared<SymbolTable>(location.locals)};
+  void store_scope_as_namespace(std::size_t location, const Token* const token, const std::optional<std::string>& name = std::nullopt) {
+    const auto temp {std::make_shared<SymbolTable>(scopes_[location].locals)};
     end_scope();
     add_namespace_safe(token, temp, name);
-  }
-
-  enum class SymbolKind { OBJECT, TYPE, NAMESPACE };
-
-  /**
-   * Makes sure a name isn't already declared.
-   * @param location Which symbol table to scan (type, object, or namespace)
-   * @param name Name of the symbol in question
-   */
-  void check_duplicate_name(SymbolKind location, const std::string& name) {
-    std::function<bool(std::vector<ScopeFrame>::iterator)> contains {};
-    switch (location) {
-      case SymbolKind::OBJECT:
-        contains = [&name](std::vector<ScopeFrame>::iterator it) {
-          return it->locals.objects.contains(name) || it->imports.objects.contains(name);
-        };
-        break;
-      case SymbolKind::TYPE:
-        contains = [&name](std::vector<ScopeFrame>::iterator it) {
-          return it->locals.types.contains(name) || it->imports.types.contains(name);
-        };
-        break;
-      case SymbolKind::NAMESPACE:
-        contains = [&name](std::vector<ScopeFrame>::iterator it) {
-          return it->locals.namespaces.contains(name) || it->imports.namespaces.contains(name);
-        };
-        break;
-    }
-
-    for (auto iter {std::begin(scopes_)}; iter != std::end(scopes_); ++iter) {
-      if (contains(iter)) {
-        if (std::next(iter) == scopes_.end())
-          throw AnalyzerException {ExceptionKind::REDECLARED_NAME};
-        throw AnalyzerException {ExceptionKind::SHADOWED_NAME};
-      }
-    }
-  }
-
-  /**
-   * Adds an object to the symbol table and reports duplicate names.
-   * @param token Identifier token for symbol name and error positioning
-   * @param symbol Symbol to add to the scope's object table
-   */
-  void add_object_safe(const Token* const token, ObjectSymbol symbol) noexcept {
-    const std::string name {token->src_string};
-    try {
-      check_duplicate_name(SymbolKind::OBJECT, name);
-      scopes_.back().locals.objects.try_emplace(name, symbol);
-    } catch (AnalyzerException& e) {
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error("An object with this name has already been declared in this scope", token, Diagnostic::ERROR);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error("Name shadows a declaration from another scope", token, Diagnostic::WARNING);
-    }
-  }
-
-  /**
-   * Adds an already-existing type to the symbol table and reports duplicate names.
-   * @param token Identifier token for symbol name and error positioning
-   * @param t TypeId to add to the scope's type table
-   */
-  void add_type_safe(const Token* const token, TypeId t) noexcept {
-    const std::string name {token->src_string};
-    try {
-      check_duplicate_name(SymbolKind::TYPE, name);
-      scopes_.back().locals.types.try_emplace(name, t);
-    } catch (AnalyzerException& e) {
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error("A type with this name has already been declared in this scope", token, Diagnostic::ERROR);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error("Type name shadows a declaration from another scope", token, Diagnostic::WARNING);
-    }
-  }
-
-  /**
-   * Adds a namespace to the symbol table and reports duplicate names.
-   * @param token Identifier token for symbol name and error positioning
-   * @param ns Namespace object to add to symbol table
-   * @param real_name In case the token's src_string isn't the correct name
-   */
-  void add_namespace_safe(const Token* const token, Namespace ns, const std::optional<std::string>& real_name = std::nullopt) noexcept {
-    const std::string name {real_name.value_or(std::string {token->src_string})};
-    try {
-      check_duplicate_name(SymbolKind::NAMESPACE, name);
-      scopes_.back().locals.namespaces.try_emplace(name, std::move(ns));
-    } catch (AnalyzerException& e) {
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error("A namespace with this name has already been declared in this scope", token, Diagnostic::ERROR);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error("Namespace shadows a declaration from another scope", token, Diagnostic::WARNING);
-    }
-  }
-
-  /**
-   * Adds an object to the scope's import list and reports duplicate names.
-   * @param where Identifier token for error positioning (could be '.' or '*')
-   * @param name String for symbol's name
-   * @param symbol Symbol to add to the scope's object table
-   */
-  void import_object_safe(const Token* where, const std::string& name, ObjectSymbol symbol) noexcept {
-    try {
-      check_duplicate_name(SymbolKind::OBJECT, name);
-      scopes_.back().imports.objects.try_emplace(name, symbol);
-    } catch (AnalyzerException& e) {
-      const Diagnostic tip {"Use '->' to create an import alias: using \"...\" for a -> b", Diagnostic::NOTE};
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error(std::format("Import '{}' conflicts with an object declaration in this scope", name), where, Diagnostic::ERROR, &tip);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error(std::format("Import '{}' shadows an object declaration from another scope", name), where, Diagnostic::WARNING, &tip);
-    }
-  }
-
-  /**
-   * Adds a type to the scope's import list and reports duplicate names.
-   * @param where Identifier token for error positioning (could be '.' or '*')
-   * @param name String for the type's name
-   * @param t TypeId to add to the scope's type table
-   */
-  void import_type_safe(const Token* where, const std::string& name, TypeId t) noexcept {
-    try {
-      check_duplicate_name(SymbolKind::TYPE, name);
-      scopes_.back().imports.types.try_emplace(name, t);
-    } catch (AnalyzerException& e) {
-      const Diagnostic tip {"Use '->' to create an import alias: using \"...\" for a -> b", Diagnostic::NOTE};
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error(std::format("Import '{}' conflicts with a type declaration in this scope", name), where, Diagnostic::ERROR, &tip);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error(std::format("Import '{}' shadows a type declaration from another scope", name), where, Diagnostic::WARNING, &tip);
-    }
-  }
-
-  /**
-   * Adds a namespace to the scope's import list and reports duplicate names.
-   * @param where Identifier token for error positioning (could be '.' or '*')
-   * @param name String for the namespace's name
-   * @param ns Namespace object
-   */
-  void import_namespace_safe(const Token* where, const std::string& name, Namespace ns) noexcept {
-    try {
-      check_duplicate_name(SymbolKind::NAMESPACE, name);
-      scopes_.back().locals.namespaces.try_emplace(name, std::move(ns));
-    } catch (AnalyzerException& e) {
-      const Diagnostic tip {"Use '->' to create an import alias: using \"...\" for a -> b", Diagnostic::NOTE};
-      if (e.kind == ExceptionKind::REDECLARED_NAME)
-        report_error(std::format("Import '{}' conflicts with a namespace declaration in this scope", name), where, Diagnostic::ERROR, &tip);
-      else if (e.kind == ExceptionKind::SHADOWED_NAME)
-        report_error(std::format("Import '{}' shadows a namespace declaration from another scope", name), where, Diagnostic::WARNING, &tip);
-    }
   }
 
   /**
@@ -1284,10 +1225,12 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   void clear_diagnostics() { diagnostics_.clear(); }
 
-  ScopeFrame& global_scope() { return scopes_.front(); }
+  [[nodiscard]] ScopeFrame& global_scope() { return scopes_.front(); }
+
+  [[nodiscard]] const ScopeFrame& global_scope() const { return scopes_.front(); }
 
   void define_core_class(const std::string& name, TypeId t) {
-    scopes_.front().locals.types.try_emplace(name, t);
+    global_scope().locals.types.try_emplace(name, t);
   }
 
   /**

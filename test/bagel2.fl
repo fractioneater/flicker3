@@ -1,15 +1,2 @@
-namespace Fruitful
-  namespace Inner
-    val g = 202
+val a = "banana"
 
-  var t = 0.223
-
-  class ExampleBecauseWhyNot(val im: String, trash: Number)
-
-    namespace
-      val tortuga = 34
-
-    init
-      print tortuga
-      print im
-      print trash

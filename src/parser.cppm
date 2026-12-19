@@ -478,7 +478,7 @@ export class Parser {
 
     // 'using' for type alias.
     const Token* name {expect(TOKEN_IDENTIFIER, "Expecting either a type alias name or a path for an import file")};
-    expect(TOKEN_EQ, "Expecting '=' and a type to create alias for");
+    expect(TOKEN_EQ, "Expecting '=' and a type to create an alias; use a string for an import path");
     return std::make_shared<Statements::Typealias>(name, broad_type());
   }
 
@@ -554,8 +554,9 @@ export class Parser {
       );
     }
 
-    // Hacky, but I think it's okay... ish.
-    const std::string name {expect(TOKEN_IDENTIFIER, "Expecting " + thing_to_look_for)->src_string};
+    const auto token {expect(TOKEN_IDENTIFIER, "Expecting " + thing_to_look_for)};
+    if (!token) return nullptr;
+    const std::string name {token->src_string};
     SyntacticTypePtr type {std::make_shared<NamedType>(name, previous_)};
 
     if (match(TOKEN_COLON_COLON)) {
