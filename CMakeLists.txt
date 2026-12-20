@@ -43,7 +43,7 @@ target_sources(flicker_lib
 FetchContent_Declare(
 	linenoise
 	GIT_REPOSITORY https://github.com/yhirose/cpp-linenoise.git
-	GIT_TAG 67be78f385ff552a21d6f2d0b71fac64d9298384
+	GIT_TAG 17c62e6a25158f911f97acb1490300c66095f1db
 )
 FetchContent_MakeAvailable(linenoise)
 
