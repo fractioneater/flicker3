@@ -106,10 +106,18 @@
 			]
 		}, {
 			"name": "Break",
-			"fields": [{"type": "Token*", "name": "label"}]
+			"fields": [
+				{"type": "Token*", "name": "keyword"},
+				{"type": "Token*", "name": "label"},
+				{"type": "std::optional<int>", "name": "distance", "mutable-init": "default"}
+			]
 		}, {
 			"name": "Continue",
-			"fields": [{"type": "Token*", "name": "label"}]
+			"fields": [
+				{"type": "Token*", "name": "keyword"},
+				{"type": "Token*", "name": "label"},
+				{"type": "std::optional<int>", "name": "distance", "mutable-init": "default"}
+			]
 		}, {
 			"name": "Return",
 			"fields": [

@@ -691,8 +691,8 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     stmt.else_body->VISIT;
   }
 
-  void visit_break_stmt(const Statements::Break& stmt) override { break_or_continue("Break", stmt.label); }
-  void visit_continue_stmt(const Statements::Continue& stmt) override { break_or_continue("Continue", stmt.label); }
+  void visit_break_stmt(const Statements::Break& stmt) override { stmt.distance = break_or_continue("Break", stmt.keyword, stmt.label); }
+  void visit_continue_stmt(const Statements::Continue& stmt) override { stmt.distance = break_or_continue("Continue", stmt.keyword, stmt.label); }
 
   void visit_return_stmt(const Statements::Return& stmt) override {
     // Better to show this error first (before any errors inside the value).
@@ -964,7 +964,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   /**
    * Scans loop frames looking for one with a specific label, traversing backward through loops_.
    * @param match_label Label token to match against the name of
-   * @return nullopt if the label isn't found, otherwise the number of loops from the innermost out until it was matched
+   * @return nullopt if the label isn't found, otherwise the number of loops from the innermost out until it was matched (0 for innermost)
    */
   std::optional<int> loop_id_with_label(const Token* match_label) {
     for (auto riter {loops_.rbegin()}; riter != loops_.rend(); ++riter) {
@@ -976,16 +976,19 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     return std::nullopt;
   }
 
-  void break_or_continue(const char* name, const Token* label) {
+  std::optional<int> break_or_continue(const char* name, const Token* keyword, const Token* label) {
     if (loops_.empty()) {
-      report_error(std::string {name} + " statement outside of loop", nullptr); // TODO: Where?
-      return;
+      report_error(std::string {name} + " statement outside of loop", keyword);
+      return std::nullopt;
     }
-    if (label && loop_id_with_label(label)) {
-      report_error("Label does not match any loop", label);
-      return;
+    if (label) {
+      const auto dist {loop_id_with_label(label)};
+      if (!dist.has_value()) report_error("Label does not match any loop", label);
+      std::cout << dist.value_or(-1) << '\n';
+      return dist;
     }
-    // TODO: I feel like I should give back some helpful context from this. loop_id_with_label() returns how many loops to break from, but that info is ignored.
+    // There isn't a label, so break/continue applies to the innermost loop.
+    return 0;
   }
 
   /**

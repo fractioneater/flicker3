@@ -8,7 +8,7 @@ For an example, see src/script/ast-spec.json.
 Usage:
   python src/script/generate_ast.py --output src/ast.cppm --spec src/script/ast-spec.json
 
-This script is way overkill. It's amazing.
+This script is a tad convoluted and was mostly written by AI.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 LICENSE = """/**
-* This Source Code Form is subject to the terms of the Mozilla Public
+ * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
@@ -32,7 +32,17 @@ class Field:
   type: str
   name: str
   move: bool = False
+  mutable_init: Optional[str] = None
   ref: bool = False
+
+  @property
+  def mutable(self) -> bool:
+    return self.mutable_init is not None
+
+  def declaration(self) -> str:
+    qualifier = "mutable" if self.mutable else "const"
+    initializer = "" if self.mutable_init == "none" else " {}"
+    return f"  {qualifier} {self.type} {self.name}{initializer};"
 
   def ctor_param(self) -> str:
     param_type = f"const {self.type}&" if self.ref else f"const {self.type}" if self.type.endswith("*") else self.type
@@ -79,11 +89,15 @@ def parse_fields(raw_fields: Iterable[dict]) -> List[Field]:
   for raw in raw_fields:
     if "type" not in raw or "name" not in raw:
       raise ValueError(f"Field entries must have 'type' and 'name': {raw}")
+    mutable_init = raw.get("mutable-init")
+    if mutable_init not in (None, "default", "none"):
+      raise ValueError(f"Field 'mutable-init' must be 'default' or 'none': {raw}")
     parsed.append(
       Field(
         type=raw["type"],
         name=raw["name"],
         move=bool(raw.get("move", False)),
+        mutable_init=mutable_init,
         ref=raw.get("ref"),
       )
     )
@@ -242,11 +256,13 @@ def render_base_nodes(categories: List[NodeCategory]) -> str:
       ]
     )
     if category.shared_fields:
-      lines.extend(f"  const {shared.type} {shared.name} {{}};" for shared in category.shared_fields)
-      params = ", ".join(shared.ctor_param() for shared in category.shared_fields)
-      initializers = ", ".join(f"{shared.name} {{{shared.init_expr()}}}" for shared in category.shared_fields)
-      ctor_prefix = "explicit " if len(category.shared_fields) == 1 else ""
-      lines.extend(["", f"  {ctor_prefix}{category.label}({params}) : {initializers} {{}}", ""])
+      lines.extend(shared.declaration() for shared in category.shared_fields)
+      ctor_fields = [shared for shared in category.shared_fields if not shared.mutable]
+      if ctor_fields:
+        params = ", ".join(shared.ctor_param() for shared in ctor_fields)
+        initializers = ", ".join(f"{shared.name} {{{shared.init_expr()}}}" for shared in ctor_fields)
+        ctor_prefix = "explicit " if len(ctor_fields) == 1 else ""
+        lines.extend(["", f"  {ctor_prefix}{category.label}({params}) : {initializers} {{}}", ""])
     lines.extend([f"  virtual ~{category.label}() = default;", "};", ""])
   return "\n".join(lines).rstrip()
 
@@ -254,13 +270,15 @@ def render_aliases(aliases: List[str]) -> str:
   return "\n".join(aliases)
 
 def render_node_class(category: NodeCategory, node: NodeType) -> str:
-  fields = category.shared_fields + node.fields
+  shared_fields = [f for f in category.shared_fields if not f.mutable]
+  node_fields = [f for f in node.fields if not f.mutable]
+  fields = shared_fields + node_fields
   params = ", ".join(shared.ctor_param() for shared in fields)
   initializers = []
-  if category.shared_fields:
-    args = ", ".join(shared.init_expr() for shared in category.shared_fields)
+  if shared_fields:
+    args = ", ".join(shared.init_expr() for shared in shared_fields)
     initializers.append(f"{category.label} {{{args}}}")
-  initializers.extend(f"{f.name} {{{f.init_expr()}}}" for f in node.fields)
+  initializers.extend(f"{f.name} {{{f.init_expr()}}}" for f in node_fields)
   lines = [
     f"export class {category.namespace}::{node.name} : public {category.label} {{",
     "  public:",
@@ -282,7 +300,7 @@ def render_node_class(category: NodeCategory, node: NodeType) -> str:
   lines.append("  }")
   lines.append("")
   for f in node.fields:
-    lines.append(f"  const {f.type} {f.name} {{}};")
+    lines.append(f.declaration())
   lines.append("};")
   return "\n".join(lines)
 

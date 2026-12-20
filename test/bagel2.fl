@@ -1,2 +1,3 @@
-val a = "banana"
+using "test/testdir/bagel3.fl" for *
 
+val a = "banana"

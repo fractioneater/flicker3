@@ -698,9 +698,15 @@ export class Parser {
     return std::make_shared<Statements::For>(label, begin, condition, end, loop_body, around_body, else_body);
   }
 
-  StmtNode break_statement() { return std::make_shared<Statements::Break>(loop_label()); }
+  StmtNode break_statement() {
+    const Token* keyword {previous_};
+    return std::make_shared<Statements::Break>(keyword, loop_label());
+  }
 
-  StmtNode continue_statement() { return std::make_shared<Statements::Continue>(loop_label()); }
+  StmtNode continue_statement() {
+    const Token* keyword {previous_};
+    return std::make_shared<Statements::Continue>(keyword, loop_label());
+  }
 
   StmtNode return_statement() {
     const Token* where {previous_};

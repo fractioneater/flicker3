@@ -558,3 +558,6 @@ Time to keep working!
 ## December 14 – 19, 2026
 
 Advent of Code is very much over by now. A couple of TODOs have been resolved related to `is` expressions, `if` expressions, and error reporting.
+
+I'm still not brave enough to attempt another big change now, so I'm fixing smaller things like the `TODO: Where?` messages littering the analyzer. It can't
+hurt to throw in more tokens to AST nodes, can it?

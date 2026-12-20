@@ -91,7 +91,7 @@ bool print_errors(const T& component, const Lexer& lexer, std::string_view modul
 
   if (component.encountered_halt()) {
     const auto error_stage {static_cast<int>(stage)};
-    std::cout << "Compiling halted at " << STAGE_NAMES[error_stage] << '\n';
+    std::cout << "Compilation of '" << module_name <<"' halted at " << STAGE_NAMES[error_stage] << '\n';
 
     #if PRINT_COLORS
     std::cout << "\033[4m"; // 4m: underline.
@@ -309,6 +309,7 @@ export class ModuleLoader : public AnalyzerHost {
     // The first param is the map key, the next few are for StandardModule constructor.
     const auto result {loaded_.try_emplace(name, *this, core_->analyzer, name, read_entire_file(path))};
 
+    // If it was newly loaded...
     if (result.second) result.first->second.compile();
 
     return result;

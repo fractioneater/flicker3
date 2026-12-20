@@ -1,5 +1,5 @@
 /**
-* This Source Code Form is subject to the terms of the Mozilla Public
+ * This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
@@ -702,7 +702,7 @@ export class Statements::For : public Stmt {
 
 export class Statements::Break : public Stmt {
   public:
-  explicit Break(const Token* label) : label {label} {}
+  Break(const Token* keyword, const Token* label) : keyword {keyword}, label {label} {}
 
   std::any accept(StmtVisitorAny& visitor) override {
     return visitor.visit_break_stmt_any(*this);
@@ -712,12 +712,14 @@ export class Statements::Break : public Stmt {
     visitor.visit_break_stmt(*this);
   }
 
+  const Token* keyword {};
   const Token* label {};
+  mutable std::optional<int> distance {};
 };
 
 export class Statements::Continue : public Stmt {
   public:
-  explicit Continue(const Token* label) : label {label} {}
+  Continue(const Token* keyword, const Token* label) : keyword {keyword}, label {label} {}
 
   std::any accept(StmtVisitorAny& visitor) override {
     return visitor.visit_continue_stmt_any(*this);
@@ -727,7 +729,9 @@ export class Statements::Continue : public Stmt {
     visitor.visit_continue_stmt(*this);
   }
 
+  const Token* keyword {};
   const Token* label {};
+  mutable std::optional<int> distance {};
 };
 
 export class Statements::Return : public Stmt {
