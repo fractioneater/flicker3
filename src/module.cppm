@@ -19,7 +19,7 @@ import type;
 
 import std;
 
-std::string read_entire_file(const std::string& path) {
+std::string read_entire_file(const std::filesystem::path& path) {
   std::ifstream in {path, std::ios::binary};
 
   if (!in) {
@@ -91,7 +91,7 @@ bool print_errors(const T& component, const Lexer& lexer, std::string_view modul
 
   if (component.encountered_halt()) {
     const auto error_stage {static_cast<int>(stage)};
-    std::cout << "Compilation of '" << module_name <<"' halted at " << STAGE_NAMES[error_stage] << '\n';
+    std::cout << "Compilation of '" << module_name << "' halted at " << STAGE_NAMES[error_stage] << '\n';
 
     #if PRINT_COLORS
     std::cout << "\033[4m"; // 4m: underline.
@@ -223,9 +223,7 @@ struct CoreModule : Module {
   explicit CoreModule(AnalyzerHost& host) : Module {host} {}
 };
 
-/**
- * The idea of this is weird, but a ReplModule could potentially be loaded into a StandardModule to make an integrated debugger. Maybe.
- */
+// The idea of this is weird, but a ReplModule could potentially be loaded into a StandardModule to make an integrated debugger. Maybe.
 struct ReplModule : Module {
   static constexpr std::string_view REPL_NAME {"input"};
 
@@ -250,6 +248,8 @@ export class ModuleLoader : public AnalyzerHost {
   std::unordered_map<std::string, StandardModule> loaded_ {};
 
   TypeArena types_ {};
+
+  std::filesystem::path current_path_ {"./"};
 
   TypeId define_core_class(const std::string& name, int arity, std::vector<TypeId>&& supertypes) {
     // Add to type arena.
@@ -284,7 +284,7 @@ export class ModuleLoader : public AnalyzerHost {
 
   public:
   // AnalyzerHost interface methods
-  [[nodiscard]] const std::optional<ModuleExports> exports(const std::string& path) override {
+  [[nodiscard]] std::optional<ModuleExports> exports(const std::string& path) override {
     const auto iter {load_by_path(path).first};
     if (iter == loaded_.end() || iter->second.status != MODULE_COMPILED) return std::nullopt;
     return ModuleExports {iter->second.name, iter->second.exports};
@@ -294,29 +294,35 @@ export class ModuleLoader : public AnalyzerHost {
   TypeArena& type_arena() override { return types_; }
 
   /**
-   * Load a module by a filepath.
-   * @param path File path to load.
+   * Loads a module by a filepath.
+   * @param path File path to load
    * @return Same as try_emplace—a pair, the first of which is an iterator to the possibly loaded module, and the second of which is a bool of whether the
-   *         module was loaded.
+   *         module was loaded
    */
   std::pair<std::unordered_map<std::string, StandardModule>::iterator, bool> load_by_path(const std::string& path) {
     // Module name
-    const std::filesystem::path p {path};
+    const std::filesystem::path p {current_path_ / path};
     const std::string name {p.stem().string()};
 
     if (core_ == nullptr) load_core();
     // If the module is already loaded, try_emplace shouldn't overwrite it.
     // The first param is the map key, the next few are for StandardModule constructor.
-    const auto result {loaded_.try_emplace(name, *this, core_->analyzer, name, read_entire_file(path))};
+    const auto result {loaded_.try_emplace(name, *this, core_->analyzer, name, read_entire_file(p))};
+
+    const std::filesystem::path old_current_path {current_path_};
+    current_path_ = p.parent_path();
+    // It would make sense to normalize/canonicalize the path to remove ./dir/../file, but that could bring up issues with symlinks.
+    // Better to leave it how it is; it's not user-facing anyway.
 
     // If it was newly loaded...
     if (result.second) result.first->second.compile();
+    current_path_ = old_current_path;
 
     return result;
   }
 
   /**
-   * Get REPL input until ctrl+D.
+   * Gets REPL input until ctrl+D.
    */
   void run_repl() {
     if (core_ == nullptr) load_core();

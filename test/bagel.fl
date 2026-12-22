@@ -1,3 +1,5 @@
+using "testdir/bagel3.fl" for *
+
 var alphabet = 6
 
 alphabet[3] = 9

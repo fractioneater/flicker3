@@ -1,3 +1,5 @@
+using "../bagel2.fl" for *
+
 print 32
 
 var x = 3

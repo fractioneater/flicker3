@@ -579,3 +579,8 @@ ones that shows up as lambdas or individual overloads) and sets of overloads.
 
 All I see is error messages because the core library hasn't been fleshed out at all, but regardless, I'm liking what I see.
 Sort of.
+
+## December 22, 2026
+
+I've fixed how paths are parsed. Now, when a module is imported, its path is relative to the Flicker file it was imported from, not the terminal's CWD. It
+should now be possible to get the same outcome no matter the working directory.

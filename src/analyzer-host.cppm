@@ -46,11 +46,11 @@ export class AnalyzerHost {
   virtual ~AnalyzerHost() = default;
 
   /**
-   * Make sure a module exists (attempt to load it if that hasn't been done yet) and get its exports.
+   * Makes sure a module exists (attempt to load it if that hasn't been done yet) and get its exports.
    * @param path Path of the module to load
    * @return The module's top-level variables by name (exports) and name
    */
-  [[nodiscard]] virtual const std::optional<ModuleExports> exports(const std::string& path) = 0;
+  [[nodiscard]] virtual std::optional<ModuleExports> exports(const std::string& path) = 0;
 
   [[nodiscard]] virtual const CoreTypes& core_types() const = 0;
 

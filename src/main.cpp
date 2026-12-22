@@ -8,11 +8,11 @@ import module_;
 
 import std;
 
-void repl(ModuleLoader& ml) {
+static void repl(ModuleLoader& ml) {
   ml.run_repl();
 }
 
-void run_file(ModuleLoader& ml, const char* path) {
+static void run_file(ModuleLoader& ml, const char* path) {
   const auto [module, success] {ml.load_by_path(path)};
   if (!success)
     throw std::system_error(70, std::generic_category()); // Exit code 70: internal software error (something weird happened).

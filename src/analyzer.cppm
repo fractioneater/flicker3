@@ -633,7 +633,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // Calling exports() will load the file, analyze it, and return its exports. It does all the work.
     const auto module {host_.exports(std::string {pathname})};
     if (!module) {
-      const Diagnostic context {"Ensure module is not trying to import itself", Diagnostic::NOTE};
+      const Diagnostic context {"Ensure module has no errors and is not trying to import itself", Diagnostic::NOTE};
       report_error(std::format("Failed to load '{}'", pathname), stmt.path, Diagnostic::ERROR, &context);
       return;
     }
