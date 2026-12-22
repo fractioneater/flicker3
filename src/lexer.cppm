@@ -346,8 +346,8 @@ export class Lexer {
    * Appends the UTF-8 encoded representation of a Unicode code point to a buffer. Also checks
    * the code point to ensure it is within the valid Unicode range and not a surrogate.
    * @param buffer String to which the UTF-8 encoded bytes will be appended
-   * @param code_point Unicode code point to be encoded and added to the buffer
-   *                   Must be a valid code point in the Unicode range (0x0 to 0x10FFFF) and not a surrogate (0xD800 to 0xDFFF)
+   * @param code_point Unicode code point to be encoded and added to the buffer;
+   *                   must be a valid code point in the Unicode range (0x0 to 0x10FFFF) and not a surrogate (0xD800 to 0xDFFF)
    * @param sequence_start_offset Char index in the source file where the sequence starts, for error reporting
    */
   void append_utf8(std::string& buffer, std::uint32_t code_point, std::size_t sequence_start_offset) {

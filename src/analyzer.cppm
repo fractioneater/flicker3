@@ -763,14 +763,20 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_binary_expr(const Expressions::Binary& expr) override {
     expr.left->VISIT;
     expr.right->VISIT;
-    if (expr.left->type) {
-      const TypeId return_type {ARENA.method_return_type(expr.left->type, expr.fn_name, {expr.right->type})};
-      expr.type = return_type;
-      if (!return_type)
-        report_error(
-          std::format("'{}' does not implement '{}'", ARENA.to_string(expr.left->type), expr.fn_name), expr.op
-        );
+    const TypeId base_type {expr.left->type};
+    if (!base_type) return;
+
+    // Check if it has a function with the name of the operator.
+    const auto fn = ARENA.member_type(base_type, expr.fn_name);
+    if (!fn) {
+      report_error(std::format("'{}' does not implement '{}'", ARENA.to_string(base_type), expr.fn_name), expr.op);
+      return;
     }
+    // Shouldn't be invalid, but in case it is:
+    if (!fn.value()) return;
+
+    // Right side of the expression is the only arg.
+    expr.type = check_call(std::format("Method '{}'", expr.fn_name), fn.value(), {expr.right->type}, expr.op);
   }
 
   void visit_logical_expr(const Expressions::Logical& expr) override {
@@ -785,15 +791,18 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     for (int i {0}; i < expr.fn_names.size(); ++i) {
       const ExprNode left {expr.expressions[i]};
       const ExprNode right {expr.expressions[i + 1]};
-      const auto& [where, fn] {expr.fn_names[i]};
-      if (left->type) {
-        if (const TypeId return_type {ARENA.method_return_type(left->type, fn, {right->type})}; !return_type) {
-          // All comparison methods must return a bool. We only use method_return_type to make sure it exists. ^^^ Important part.
-          report_error(
-            std::format("'{}' does not implement '{}'", ARENA.to_string(left->type), fn), where
-          );
-        }
+      const auto& [where, name] {expr.fn_names[i]};
+      if (!left->type) continue;
+
+      const auto fn {ARENA.member_type(left->type, name)};
+      if (!fn) {
+        report_error(std::format("'{}' does not implement '{}'", ARENA.to_string(left->type), name), where);
+        continue;
       }
+      if (!fn.value()) continue;
+
+      // The only arg is the right-hand side.
+      check_call(std::format("Method '{}'", name), fn.value(), {right->type}, where);
     }
 
     expr.type = host_.core_types().bool_t;
@@ -877,7 +886,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       }
     } else if (const auto subscript {std::dynamic_pointer_cast<Expressions::Subscript>(expr.target)}) {
       // Make sure the object has a type.
-      const auto base_type {subscript->object->type};
+      const TypeId base_type {subscript->object->type};
       if (!base_type) return;
 
       // Subscript assignment is done with the set() method.
@@ -909,7 +918,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   void visit_subscript_expr(const Expressions::Subscript& expr) override {
     expr.object->VISIT;
     const std::vector arg_types {visit_args(expr.arguments)};
-    const auto& base_type {expr.object->type};
+    const TypeId base_type {expr.object->type};
     if (!base_type) return;
 
     // Subscript access is done with the get() method.
@@ -931,9 +940,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     if (!expr.object->type) return;
     const std::optional type {ARENA.member_type(expr.object->type, member_name)};
     if (!type)
-      report_error(
-        std::format("'{}' does not have member '{}'", ARENA.to_string(expr.object->type), member_name), expr.member
-      );
+      report_error(std::format("'{}' does not have member '{}'", ARENA.to_string(expr.object->type), member_name), expr.member);
     expr.type = type.value_or(TypeId {});
   }
 
@@ -962,14 +969,20 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   void visit_unary_expr(const Expressions::Unary& expr) override {
     expr.expr->VISIT;
-    if (expr.expr->type) {
-      const TypeId return_type {ARENA.method_return_type(expr.expr->type, expr.fn_name, {})};
-      expr.type = return_type;
-      if (!return_type)
-        report_error(
-          std::format("'{}' does not implement '{}'", ARENA.to_string(expr.expr->type), expr.fn_name), expr.op
-        );
+    const TypeId base_type {expr.expr->type};
+    if (!base_type) return;
+
+    // Check if it has a function with the name of the operator.
+    const auto fn = ARENA.member_type(base_type, expr.fn_name);
+    if (!fn) {
+      report_error(std::format("'{}' does not implement '{}'", ARENA.to_string(base_type), expr.fn_name), expr.op);
+      return;
     }
+    // Shouldn't be invalid, but in case it is:
+    if (!fn.value()) return;
+
+    // Right side of the expression is the only arg.
+    expr.type = check_call(std::format("Method '{}'", expr.fn_name), fn.value(), {}, expr.op);
   }
 
   void visit_interpolation_expr(const Expressions::Interpolation& expr) override {

@@ -418,32 +418,12 @@ export class TypeArena {
     return at_(id);
   }
 
-  // TODO: Does not do anything related to type parameters or supertype checking. I've already implemented it in analyzer with
-  //   ensure_matching_parameter_lists(), so no need to do it again here.
-  // May return TypeId::INVALID, which needs to be handled.
-  [[nodiscard]] TypeId method_return_type(TypeId id, const std::string& method_name, const std::vector<TypeId>& params) const {
-    if (!id) return {};
-    const auto symbols {definitions_[id.value].symbols};
-    const auto object {symbols.find_object(method_name)};
-    if (!object) return {};
-    const SemanticType& symbol {at(object->declared_type)};
-
-    // Quit if it's not an overload set (this means lambdas stored as fields do not count as methods).
-    if (!std::holds_alternative<OverloadSet>(symbol)) return {};
-
-    for (const TypeId overload : std::get<OverloadSet>(symbol).overloads) {
-      const auto& [overload_params, return_type] {std::get<Function>(at(overload))};
-      if (overload_params == params) return return_type;
-    }
-    return {};
-  }
-
   /**
    * Returns the type of a class member.
    * @param id Class holding the member
    * @param member_name Name of the object in the class's symbol table
    * @return std::nullopt if an error needs to be handled (class or member doesn't exist), and a TypeId—which could be invalid in the case of an error that's
-   * already been handled—otherwise
+   *         already been handled—otherwise
    */
   [[nodiscard]] std::optional<TypeId> member_type(TypeId id, const std::string& member_name) const {
     if (!id) return std::nullopt;
