@@ -561,3 +561,21 @@ Advent of Code is very much over by now. A couple of TODOs have been resolved re
 
 I'm still not brave enough to attempt another big change now, so I'm fixing smaller things like the `TODO: Where?` messages littering the analyzer. It can't
 hurt to throw in more tokens to AST nodes, can it?
+
+## December 21, 2026
+
+Most call logic can be centralized. There are many places where a list of args needs to be checked against a list of types of params. At the moment, this is
+only done with supertype checking, but later it'll need to include type parameters—and somehow be able to understand the context they're appearing in. Who
+knows, maybe it won't be as difficult as I'm afraid it'll be.
+
+Well, anyway, this centralized call logic is all in one function, `ensure_matching_args`, which is surprisingly getting a lot of usage from various places:
+
+- Unary/binary/comparison expressions
+- Subscript get and set (remember, these are methods)
+- Standard invocation with parentheses
+
+So now I've thrown in a function `check_call` that acts as a wrapper around `ensure_matching_args`, except taking care of both plain functions (non-overloaded
+ones that shows up as lambdas or individual overloads) and sets of overloads.
+
+All I see is error messages because the core library hasn't been fleshed out at all, but regardless, I'm liking what I see.
+Sort of.

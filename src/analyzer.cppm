@@ -391,13 +391,13 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   /**
    * Scans parameter list options to report the best error possible in case of a mismatch.
    * This function is going to do a lot of work.
-   * @param argument_description For the error message: "{} arguments do not match..."
+   * @param argument_description For the error message "{} has no parameter signatures that match..."
    * @param valid_signatures Everything that could work as a parameter signature—what to check against
    * @param found_signature Signature being checked
    * @param where Token for error reporting location
    * @return The return type of the matching signature, or invalid if it does not exist
    */
-  TypeId ensure_matching_parameter_list(
+  TypeId ensure_matching_args(
     std::string_view argument_description, const std::vector<Function>& valid_signatures, const std::vector<TypeId>& found_signature, const Token* where
   ) {
     std::vector<std::pair<Function, std::optional<int>>> matches {};
@@ -431,7 +431,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
           : std::format("Possible signatures: {}", option_strings | std::views::join_with(std::string(", ")) | std::ranges::to<std::string>()),
           Diagnostic::NOTE
         };
-        report_error(std::format("{} arguments do not match any valid parameter signatures", argument_description), where, Diagnostic::ERROR, &context);
+        report_error(std::format("{} has no parameter signatures that match these arguments", argument_description), where, Diagnostic::ERROR, &context);
       } else {
         // If two options are equal candidates, there's a problem.
         report_error("Can't determine which signature is being called", where);
@@ -445,7 +445,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   /**
    * For either a lambda or overloaded function, catch and report errors related to arguments having the wrong type.
-   * @param argument_description For error messages "{} does not accept these arguments" and "{} arguments do not match..."
+   * @param argument_description For error messages "{} does not accept these arguments" and "{} has no parameter signatures that match..."
    * @param id TypeId for the function/overload being called
    * @param arg_types Arguments given
    * @param where Token for error reporting—use an opening parenthesis or bracket
@@ -481,7 +481,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         }
       );
 
-      return ensure_matching_parameter_list(argument_description, overload_fns, arg_types, where);
+      return ensure_matching_args(argument_description, overload_fns, arg_types, where);
     }
 
     // If it's not an overload or function, it shouldn't be called.
@@ -569,7 +569,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         // Possible error #2: mismatch in constructor parameters.
         // Temporary function is constructed but the return value (semantic_t) is ignored—it would be passed back from check_parameter_lists_match
         std::vector valid_signatures {Function {constructor, semantic_t}};
-        ensure_matching_parameter_list("Superclass constructor", valid_signatures, arg_types, where);
+        ensure_matching_args("Superclass constructor", valid_signatures, arg_types, where);
 
         supertypes.emplace_back(semantic_t);
         // TODO: Add supertype members to class_scope.
