@@ -201,9 +201,11 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     if (stmt.initializer) {
       stmt.initializer->VISIT;
       if (stmt.initializer->type && declared_type.has_value()) {
-        if (stmt.initializer->type != *declared_type)
+        // TODO NEXT: Nothing? isn't a subtype of Number?
+        const auto super_dist {ARENA.is_supertype(stmt.initializer->type, *declared_type)};
+        if (!super_dist.has_value())
           report_error("Value type does not match annotation", stmt.identifier + 2);
-        else
+        else if (*super_dist == 0)
           report_error("Unnecessary type annotation", stmt.identifier + 2, Diagnostic::NOTE);
       } else if (!(stmt.initializer->type || declared_type.has_value())) {
         report_error("Not enough type information to declare variable", stmt.identifier);
@@ -366,10 +368,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   }
 
   /**
-   * Checks if a parameter list fits a signature (that each param is a subtype of what it should be).
+   * Checks that each param is a subtype of what it should be.
    * @param expected Desired/valid parameter signature
    * @param actual Parameter signature given
-   * @return How many levels up the type hierarchy the parameters are in total, or nullopt if the lengths are mismatched
+   * @return How many levels up the type hierarchy the parameters are in total, or nullopt if an arg isn't a subtype
    */
   [[nodiscard]] std::optional<int> supertype_match(const std::vector<TypeId>& expected, const std::vector<TypeId>& actual) const {
     if (expected.size() != actual.size()) return std::nullopt;
@@ -379,6 +381,11 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         levels_removed += *l;
       else return std::nullopt;
     return levels_removed;
+  }
+
+  [[nodiscard]] std::optional<int> args_fit_params(const std::vector<TypeId>& expected, const std::vector<TypeId>& actual) const {
+    // TODO: Check type params as well as supertypes.
+    return supertype_match(expected, actual);
   }
 
   /**
@@ -395,9 +402,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   ) {
     std::vector<std::pair<Function, std::optional<int>>> matches {};
     // Put each valid signature into here with its relatedness/distance rating (from supertype_match, based on type hierarchy).
-    for (const auto& sig : valid_signatures) matches.emplace_back(sig, supertype_match(sig.params, found_signature));
+    for (const auto& sig : valid_signatures) matches.emplace_back(sig, args_fit_params(sig.params, found_signature));
     // And take out the ones that don't have the correct number of parameters.
-    std::erase_if(matches, [](const auto& match) { return !match.second; });
+    std::erase_if(matches, [](const auto& match) { return !match.second.has_value(); });
 
     // Sort by distance, ascending.
     if (matches.size() > 1) std::ranges::sort(matches, {}, [](const auto& match) { return match.second; });
@@ -434,6 +441,51 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
 
     return matches.front().first.return_type;
+  }
+
+  /**
+   * For either a lambda or overloaded function, catch and report errors related to arguments having the wrong type.
+   * @param argument_description For error messages "{} does not accept these arguments" and "{} arguments do not match..."
+   * @param id TypeId for the function/overload being called
+   * @param arg_types Arguments given
+   * @param where Token for error reporting—use an opening parenthesis or bracket
+   * @return Return type (for storing in expr.type), or invalid TypeId if an error happened along the way
+   * @throw std::runtime_error Type ID is invalid
+   */
+  TypeId check_call(std::string_view argument_description, TypeId id, const std::vector<TypeId>& arg_types, const Token* where) {
+    if (!id) throw std::runtime_error("Invalid type ID in check_call()");
+    const auto obj_type {ARENA.at(id)};
+
+    // If the object is a basic function...
+    if (std::holds_alternative<Function>(obj_type)) {
+      const auto& [params, return_type] {std::get<Function>(obj_type)};
+
+      // This function, supertype_match, returns a distance number but that doesn't matter unless we have an overload.
+      if (args_fit_params(params, arg_types).has_value())
+        return return_type;
+
+      report_error(std::format("{} does not accept these arguments", argument_description), where);
+      return TypeId {};
+    }
+
+    // But chances are, it's not a basic function, it's an overload set.
+    if (std::holds_alternative<OverloadSet>(obj_type)) {
+      const auto& [name, overloads] {std::get<OverloadSet>(obj_type)};
+      std::vector<Function> overload_fns {};
+      // Map each overload set into its parameter list.
+      std::ranges::transform(
+        overloads, std::back_inserter(overload_fns), [this](const TypeId& it) {
+          if (!it) return Function {};
+          const auto& fn_overload {ARENA.at(it)};
+          return std::get<Function>(fn_overload);
+        }
+      );
+
+      return ensure_matching_parameter_list(argument_description, overload_fns, arg_types, where);
+    }
+
+    // If it's not an overload or function, it shouldn't be called.
+    return TypeId {};
   }
 
   void visit_class_stmt(const Statements::Class& stmt) override {
@@ -780,50 +832,98 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // TODO: I probably want to leave information from this (ie. it can be determined to be true or unknown at compile time, and could type promote).
   }
 
-  void visit_assignment_expr(const Expressions::Assignment& expr) override {} // TODO: Not implemented
+  /**
+   * Visit a vector of expression nodes and return their types.
+   * @param args List of expressions to visit and collect types from
+   * @param visit Whether to visit the node or (if false) just return the type that's already stored
+   * @return List of argument types
+   */
+  std::vector<TypeId> visit_args(const std::vector<ExprNode>& args, bool visit = true) {
+    std::vector<TypeId> arg_types {};
+    arg_types.reserve(args.size());
+    for (const auto& arg : args) {
+      if (visit) arg->VISIT;
+      arg_types.emplace_back(arg->type);
+    }
+
+    return arg_types;
+  }
+
+  void visit_assignment_expr(const Expressions::Assignment& expr) override {
+    expr.target->VISIT;
+    expr.value->VISIT;
+    // The only valid assignment targets are variables, subscripts, and members.
+    // If super and this are used, it has to be with subscript or member.
+    if (const auto var {std::dynamic_pointer_cast<Expressions::Variable>(expr.target)}) {
+      const std::string name {var->start_token->src_string};
+      const auto obj {find_object(name)};
+
+      // First, make sure it exists.
+      if (!obj) {
+        report_error("Cannot assign a variable which does has not been declared", expr.op);
+        return;
+      }
+
+      // Second, make sure it's mutable. Don't return from this one because future errors are possible.
+      if (!obj->is_mutable) {
+        const Diagnostic context {"Declare it with 'var' for mutability", Diagnostic::NOTE};
+        report_error("Cannot reassign an immutable variable", expr.op, Diagnostic::ERROR, &context);
+      }
+
+      // Third, make sure the type matches.
+      if (expr.value->type && obj->declared_type && !ARENA.is_supertype(expr.value->type, obj->declared_type)) {
+        // TODO NEXT: Number isn't a subtype of Number?
+        report_error("Reassignment cannot change the type of a variable", expr.op);
+      }
+    } else if (const auto subscript {std::dynamic_pointer_cast<Expressions::Subscript>(expr.target)}) {
+      // Make sure the object has a type.
+      const auto base_type {subscript->object->type};
+      if (!base_type) return;
+
+      // Subscript assignment is done with the set() method.
+      const auto get_fn {ARENA.member_type(base_type, "set")};
+      if (!get_fn.has_value()) {
+        report_error(std::format("'{}' does not implement set() method necessary for subscript assignment", ARENA.to_string(base_type)), expr.op);
+      } else {
+        std::vector arg_types {visit_args(subscript->arguments, false)};
+        // Last argument of set() is the value type.
+        arg_types.emplace_back(expr.value->type);
+
+        check_call("Subscript assignment", get_fn.value(), arg_types, expr.op);
+      }
+    } else if (const auto member {std::dynamic_pointer_cast<Expressions::Member>(expr.target)}) {
+      // TODO.
+    }
+
+    expr.type = expr.value->type;
+  }
 
   void visit_call_expr(const Expressions::Call& expr) override {
     expr.object->VISIT;
-    std::vector<TypeId> arg_types {};
-    arg_types.reserve(expr.arguments.size());
-    for (const auto& arg : expr.arguments) {
-      arg->VISIT;
-      arg_types.emplace_back(arg->type);
-    }
+    const std::vector arg_types {visit_args(expr.arguments)};
     if (!expr.object->type) return;
 
-    const auto& t {ARENA.at(expr.object->type)};
-    if (std::holds_alternative<Function>(t)) {
-      // If the object is a basic function...
-      const auto& [params, return_type] {std::get<Function>(t)};
-
-      // This function, supertype_match, returns a distance number but that doesn't matter unless we have an overload.
-      if (supertype_match(params, arg_types).has_value()) {
-        expr.type = return_type;
-      } else {
-        report_error(
-          "Function does not accept these arguments", expr.opening_parenthesis
-        );
-        expr.type = TypeId {};
-      }
-    } else if (std::holds_alternative<OverloadSet>(t)) {
-      // But chances are, it's not a basic function, it's an overload set.
-      const auto& [name, overloads] {std::get<OverloadSet>(t)};
-      std::vector<Function> overload_fns {};
-      // Map each overload set into its parameter list.
-      std::ranges::transform(
-        overloads, std::back_inserter(overload_fns), [this](const TypeId& it) {
-          if (!it) return Function {};
-          const auto& fn_overload {ARENA.at(it)};
-          return std::get<Function>(fn_overload);
-        }
-      );
-
-      expr.type = ensure_matching_parameter_list("Function", overload_fns, arg_types, expr.opening_parenthesis);
-    }
+    expr.type = check_call("Function", expr.object->type, arg_types, expr.opening_parenthesis);
   }
 
-  void visit_subscript_expr(const Expressions::Subscript& expr) override {} // TODO: Not implemented
+  void visit_subscript_expr(const Expressions::Subscript& expr) override {
+    expr.object->VISIT;
+    const std::vector arg_types {visit_args(expr.arguments)};
+    const auto& base_type {expr.object->type};
+    if (!base_type) return;
+
+    // Subscript access is done with the get() method.
+    const auto get_fn {ARENA.member_type(base_type, "get")};
+    if (!get_fn.has_value()) {
+      report_error(
+        std::format("'{}' does not implement get() method necessary for subscript access", ARENA.to_string(base_type)),
+        expr.object->start_token
+      );
+      return;
+    }
+
+    expr.type = check_call("Subscript access", get_fn.value(), arg_types, expr.opening_bracket);
+  }
 
   void visit_member_expr(const Expressions::Member& expr) override {
     expr.object->VISIT;
@@ -982,6 +1082,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       return std::nullopt;
     }
     if (label) {
+      // TODO: Break or continue can't cross function or class boundaries.
       const auto dist {loop_id_with_label(label)};
       if (!dist.has_value()) report_error("Label does not match any loop", label);
       std::cout << dist.value_or(-1) << '\n';

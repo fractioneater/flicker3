@@ -407,20 +407,28 @@ export class TypeArena {
     return id;
   }
 
+  /**
+   * Assumes a type exists and returns its struct/object.
+   * @param id ID to search for
+   * @return Type information for the ID given
+   * @throw std::runtime_error Type is invalid
+   */
   [[nodiscard]] const SemanticType& at(TypeId id) const {
     if (!id) throw std::runtime_error("Invalid type ID in at()");
     return at_(id);
   }
 
+  // TODO: Does not do anything related to type parameters or supertype checking. I've already implemented it in analyzer with
+  //   ensure_matching_parameter_lists(), so no need to do it again here.
   // May return TypeId::INVALID, which needs to be handled.
   [[nodiscard]] TypeId method_return_type(TypeId id, const std::string& method_name, const std::vector<TypeId>& params) const {
     if (!id) return {};
     const auto symbols {definitions_[id.value].symbols};
-    const auto it {symbols.find_object(method_name)};
-    if (!it) return {};
-    const SemanticType& symbol {at(it->declared_type)};
+    const auto object {symbols.find_object(method_name)};
+    if (!object) return {};
+    const SemanticType& symbol {at(object->declared_type)};
 
-    // Check if it's an overload set.
+    // Quit if it's not an overload set (this means lambdas stored as fields do not count as methods).
     if (!std::holds_alternative<OverloadSet>(symbol)) return {};
 
     for (const TypeId overload : std::get<OverloadSet>(symbol).overloads) {
@@ -430,7 +438,13 @@ export class TypeArena {
     return {};
   }
 
-  // Invalid return means an error has already been handled, std::nullopt means it has yet to be.
+  /**
+   * Returns the type of a class member.
+   * @param id Class holding the member
+   * @param member_name Name of the object in the class's symbol table
+   * @return std::nullopt if an error needs to be handled (class or member doesn't exist), and a TypeId—which could be invalid in the case of an error that's
+   * already been handled—otherwise
+   */
   [[nodiscard]] std::optional<TypeId> member_type(TypeId id, const std::string& member_name) const {
     if (!id) return std::nullopt;
     const SymbolTable& symbols {definitions_[id.value].symbols};

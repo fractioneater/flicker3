@@ -858,8 +858,9 @@ export class Parser {
   }
 
   ExprNode assignment(const ExprNode& left) {
+    const Token* eq {previous_};
     // Instead of using prec + 1, we just use ASSIGNMENT for right-associativity.
-    return std::make_shared<Expressions::Assignment>(left->start_token, left, parse_expression(Precedence::ASSIGNMENT));
+    return std::make_shared<Expressions::Assignment>(left->start_token, eq, left, parse_expression(Precedence::ASSIGNMENT));
   }
 
   // Postfix (treated as InfixFn) --------------------------------------------------
@@ -889,11 +890,12 @@ export class Parser {
   }
 
   ExprNode subscript(const ExprNode& expr) {
+    const Token* opening_bracket {previous_};
     Diagnostic start_context {diagnostic_from_token("To match this one", previous_, Diagnostic::NOTE)};
     std::vector args {parse_list<ExprNode>(TOKEN_RIGHT_BRACKET, [this] { return parse_expression(); })};
     expect(TOKEN_RIGHT_BRACKET, "Expecting a closing bracket ']'", nullptr, start_context);
 
-    return std::make_shared<Expressions::Subscript>(expr->start_token, expr, args);
+    return std::make_shared<Expressions::Subscript>(expr->start_token, expr, opening_bracket, args);
   }
 
   ExprNode member(const ExprNode& expr) {

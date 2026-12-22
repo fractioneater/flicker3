@@ -852,7 +852,7 @@ export class Expressions::Is : public Expr {
 
 export class Expressions::Assignment : public Expr {
   public:
-  Assignment(const Token* start_token, ExprNode target, ExprNode value) : Expr {start_token}, target {std::move(target)}, value {std::move(value)} {}
+  Assignment(const Token* start_token, const Token* op, ExprNode target, ExprNode value) : Expr {start_token}, op {op}, target {std::move(target)}, value {std::move(value)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_assignment_expr_any(*this);
@@ -862,6 +862,7 @@ export class Expressions::Assignment : public Expr {
     visitor.visit_assignment_expr(*this);
   }
 
+  const Token* op {};
   const ExprNode target {};
   const ExprNode value {};
 };
@@ -885,7 +886,7 @@ export class Expressions::Call : public Expr {
 
 export class Expressions::Subscript : public Expr {
   public:
-  Subscript(const Token* start_token, ExprNode object, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, arguments {std::move(arguments)} {}
+  Subscript(const Token* start_token, ExprNode object, const Token* opening_bracket, std::vector<ExprNode> arguments) : Expr {start_token}, object {std::move(object)}, opening_bracket {opening_bracket}, arguments {std::move(arguments)} {}
 
   std::any accept(ExprVisitorAny& visitor) override {
     return visitor.visit_subscript_expr_any(*this);
@@ -896,6 +897,7 @@ export class Expressions::Subscript : public Expr {
   }
 
   const ExprNode object {};
+  const Token* opening_bracket {};
   const std::vector<ExprNode> arguments {};
 };
 

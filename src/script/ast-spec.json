@@ -163,6 +163,7 @@
 			]
 		}, {
 			"name": "Assignment", "fields": [
+				{"type": "Token*", "name": "op"},
 				{"type": "ExprNode", "name": "target", "move": true},
 				{"type": "ExprNode", "name": "value", "move": true}
 			]
@@ -175,6 +176,7 @@
 		}, {
 			"name": "Subscript", "fields": [
 				{"type": "ExprNode", "name": "object", "move": true},
+				{"type": "Token*", "name": "opening_bracket"},
 				{"type": "std::vector<ExprNode>", "name": "arguments", "move": true}
 			]
 		}, {

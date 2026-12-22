@@ -41,7 +41,7 @@ class Field:
 
   def declaration(self) -> str:
     qualifier = "mutable" if self.mutable else "const"
-    initializer = "" if self.mutable_init == "none" else " {}"
+    initializer = "" if self.mutable_init == "none" else f" {self.mutable_init}" if self.mutable_init and self.mutable_init.startswith("{") else " {}"
     return f"  {qualifier} {self.type} {self.name}{initializer};"
 
   def ctor_param(self) -> str:
@@ -90,8 +90,10 @@ def parse_fields(raw_fields: Iterable[dict]) -> List[Field]:
     if "type" not in raw or "name" not in raw:
       raise ValueError(f"Field entries must have 'type' and 'name': {raw}")
     mutable_init = raw.get("mutable-init")
-    if mutable_init not in (None, "default", "none"):
-      raise ValueError(f"Field 'mutable-init' must be 'default' or 'none': {raw}")
+    if mutable_init not in (None, "default", "none") and not (
+      isinstance(mutable_init, str) and len(mutable_init) >= 2 and mutable_init.startswith("{") and mutable_init.endswith("}")
+    ):
+      raise ValueError(f"Field 'mutable-init' must be 'default', 'none', or a brace-wrapped initializer: {raw}")
     parsed.append(
       Field(
         type=raw["type"],
