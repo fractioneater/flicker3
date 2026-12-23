@@ -895,7 +895,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       // Second, make sure it's mutable. Don't return from this one because future errors are possible.
       if (!obj->is_mutable) {
         const Diagnostic context {"Declare it with 'var' for mutability", Diagnostic::NOTE};
-        report_error("Cannot reassign an immutable variable", expr.op, Diagnostic::ERROR, &context);
+        report_error("Cannot reassign an immutable variable", expr.target->start_token, Diagnostic::ERROR, &context);
       }
 
       // Third, make sure the type matches.
@@ -920,6 +920,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       }
     } else if (const auto member {std::dynamic_pointer_cast<Expressions::Member>(expr.target)}) {
       // TODO.
+    } else {
+      const Diagnostic context {"Did you mean to use '=='?", Diagnostic::NOTE, nullptr};
+      report_error("Invalid assignment target", expr.target->start_token, Diagnostic::ERROR, &context);
     }
 
     expr.type = expr.value->type;

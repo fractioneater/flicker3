@@ -20,10 +20,11 @@ import type;
 import std;
 
 std::string read_entire_file(const std::filesystem::path& path) {
+  const std::string filename {path.string()};
   std::ifstream in {path, std::ios::binary};
 
   if (!in) {
-    std::cerr << "Could not open file '" << path << "'\n";
+    std::cerr << "Could not open file '" << filename << "'\n";
     throw std::system_error(74, std::iostream_category()); // Exit code 74: generic i/o failure.
   }
 
@@ -34,7 +35,7 @@ std::string read_entire_file(const std::filesystem::path& path) {
     std::string contents {};
     const auto size {static_cast<std::streamsize>(end_pos)};
     if (size == static_cast<std::streamsize>(-1)) {
-      std::cerr << "File '" << path << "' is too large\n";
+      std::cerr << "File '" << filename << "' is too large\n";
       throw std::system_error(74, std::iostream_category());
     }
     contents.resize(size);
@@ -42,7 +43,7 @@ std::string read_entire_file(const std::filesystem::path& path) {
     in.seekg(0, std::ios::beg);
     in.read(contents.data(), size);
     if (!in) {
-      std::cerr << "Could not read file '" << path << "'\n";
+      std::cerr << "Could not read file '" << filename << "'\n";
       throw std::system_error(74, std::iostream_category());
     }
 
@@ -80,8 +81,17 @@ void debug_print_tokens(const std::vector<Token>& tokens, const Lexer& lexer) {
 
 enum class CompileStage { LEXER = 0, PARSER, ANALYZER, BYTECODE_GEN, VM };
 
-static constexpr std::array STAGE_NAMES {"Lexer", "Parser", "Analyzer", "Bytecode Generator", "Virtual Machine"};
+[[maybe_unused]] static constexpr std::array STAGE_NAMES {"Lexer", "Parser", "Analyzer", "Bytecode Generator", "Virtual Machine"};
 
+/**
+ *
+ * @tparam T Type of component (lexer, parser, analyzer, etc.)
+ * @param component Stage where the error(s) occurred
+ * @param lexer The lexer, for line strings and positioning by offset
+ * @param module_name Name of the module being compiled
+ * @param stage Another way the erroring stage is passed
+ * @return Whether compilation must halt after these errors
+ */
 template <typename T>
 bool print_errors(const T& component, const Lexer& lexer, std::string_view module_name, CompileStage stage) {
   std::function<std::pair<std::size_t, std::size_t>(std::size_t)> line_col {[&lexer](std::size_t it) { return lexer.offset_to_line_col(it); }};
@@ -90,10 +100,11 @@ bool print_errors(const T& component, const Lexer& lexer, std::string_view modul
     err.print(line_col, string, module_name);
 
   if (component.encountered_halt()) {
+    #if EXTRA_ERROR_INFO
     const auto error_stage {static_cast<int>(stage)};
     std::cout << "Compilation of '" << module_name << "' halted at " << STAGE_NAMES[error_stage] << '\n';
 
-    #if PRINT_COLORS
+    #  if PRINT_COLORS
     std::cout << "\033[4m"; // 4m: underline.
     for (int i {0}; i < STAGE_NAMES.size(); ++i) {
       if (i > 0) std::cout << (i <= error_stage ? RESULT_COLOR : DARK_GRAY_COLOR) << " -> ";
@@ -102,6 +113,7 @@ bool print_errors(const T& component, const Lexer& lexer, std::string_view modul
       std::cout << STAGE_NAMES[i];
     }
     std::cout << CLEAR_FORMAT << '\n';
+    #  endif
     #endif
     return true;
   }

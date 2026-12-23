@@ -30,6 +30,9 @@
 // This should be disabled for use in a terminal that doesn't support color.
 #define PRINT_COLORS 1
 
+// Print a visualization of where the error occurred in a module.
+#define EXTRA_ERROR_INFO 1
+
 // COMPILER AND VM VALUES ----------------------------------------------------------------
 
 // Pretty stuff
@@ -62,7 +65,7 @@
 
 // Analyzer stuff
 #define MAX_TYPE_PARAMETERS 16 // Makes sense to have this the same as MAX_PARAMETERS. Don't go over 26 (alphabet).
-#define TYPE_ARENA_RESERVE_SIZE 64
+#define TYPE_ARENA_RESERVE_SIZE 128
 
 // Unused stuff
 #define MAX_CONSTANTS 0x7FFF
