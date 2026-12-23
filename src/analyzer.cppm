@@ -403,17 +403,25 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     std::vector<std::pair<Function, std::optional<int>>> matches {};
     // Put each valid signature into here with its relatedness/distance rating (from supertype_match, based on type hierarchy).
     for (const auto& sig : valid_signatures) matches.emplace_back(sig, args_fit_params(sig.params, found_signature));
-    // And take out the ones that don't have the correct number of parameters.
-    std::erase_if(matches, [](const auto& match) { return !match.second.has_value(); });
 
     // Sort by distance, ascending.
-    if (matches.size() > 1) std::ranges::sort(matches, {}, [](const auto& match) { return match.second; });
+    if (matches.size() > 1)
+      std::ranges::sort(
+        matches, {}, [](const std::pair<Function, std::optional<int>>& match) {
+          return match.second.has_value() ? match.second.value() : std::numeric_limits<int>::max();
+        }
+      );
+
+    // Make a copy of it to create strings in case of an error.
+    std::vector valid_sorted {matches};
+    // And take out the ones that don't have the correct number of parameters.
+    std::erase_if(matches, [](const auto& match) { return !match.second.has_value(); });
 
     // General error if-statement with more if-statements inside.
     if (matches.empty() || (matches.size() > 1 && matches.front().second == std::next(matches.begin())->second)) {
       // Create a string representation for error reporting.
       std::vector<std::string> option_strings {};
-      for (const auto& sig : matches | std::views::keys) {
+      for (const auto& sig : valid_sorted | std::views::keys) {
         std::string option_pattern {"("};
         for (int i {0}; i < sig.params.size(); ++i) {
           if (i > 0) option_pattern += ", ";
