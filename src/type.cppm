@@ -15,23 +15,24 @@ import std;
 
 // There are two types of types: the parser's types, and the analyzer's types. Look for a comment above each category for an explanation of the structure.
 
-/**
- * SYNTACTIC (PARSER) TYPES --------------------------------------------------
- *
- * Don't assume that just because the parser doesn't do any type-checking, it doesn't have a complex type interface. It still has to handle the syntax,
- * and Flicker has a somewhat complex type syntax.
- *
- * This structure is taken care of by shared pointers because the parser and its ownership are a little messy. The base SyntacticType class is abstract and
- * includes basically no methods, instead acting mostly just as a parent for the actual type classes. Each class stores its "kind" (it's easier to say
- * type-kind than type-type) as an enumeration.
- *
- * The TypeKind enum stores these options:                                     EXAMPLE:
- *   Named: A simple type or type alias.                                       String
- *   Applied: Generic instantiation of a named constructor—like a container.  List of String
- *   Optional: Wrapper to add the possibility of nil value.                    String?
- *   Function: Callable type.                                                  (String, String) -> String
- */
+// SYNTACTIC (PARSER) TYPES --------------------------------------------------
+//
+// Don't assume that just because the parser doesn't do any type-checking, it doesn't have a complex type interface. It still has to handle the syntax,
+// and Flicker has a somewhat complex type syntax.
+//
+// This structure is taken care of by shared pointers because the parser and its ownership are a little messy. The base SyntacticType class is abstract and
+// includes basically no methods, instead acting mostly just as a parent for the actual type classes. Each class stores its "kind" (it's easier to say
+// type-kind than type-type) as an enumeration.
+//
+// The TypeKind enum stores these options:                                     EXAMPLE:
+//   Named: A simple type or type alias.                                       String
+//   Applied: Generic instantiation of a named constructor—like a container.  List of String
+//   Optional: Wrapper to add the possibility of nil value.                    String?
+//   Function: Callable type.                                                  (String, String) -> String
 
+/**
+ * Couldn't be TypeType now, could it?
+ */
 export enum class TypeKind {
   NAMED,
   APPLIED,
@@ -123,21 +124,22 @@ export struct NamespacedType final : SyntacticType {
   }
 };
 
-/**
- * SEMANTIC (ANALYZER) TYPES --------------------------------------------------
- *
- * After parsing, the analyzer converts syntactic types into semantic ones to determine the validity of names, members, and such. This system uses interning
- * to possibly increase performance—each type seen in code is assigned a TypeId (std::uint32_t wrapper), so equality is just integer comparison.
- *
- * Unlike the shared_ptr weirdness of SyntacticType, SemanticType is a variant of Named, TypeParam, Optional, Function, and Applied. Most of these classes are
- * exactly the same as their syntactic counterparts, but instead of storing a SyntacticTypePtr, they store a TypeId.
- *
- * All types are stored in the type arena, which maintains a vector for storage and an unordered_set for interning. Types are accessed via
- * TypeId (by index in the vector) rather than pointers/references since the vector can reallocate when resized. Interning is done by storing TypeId indices
- * in the set, whose transparent hash/equality functors dereference back into the storage vector. Finally, each type lives in exactly one place (the vector)
- * and is never copied for interning.
- */
+// SEMANTIC (ANALYZER) TYPES --------------------------------------------------
+//
+// After parsing, the analyzer converts syntactic types into semantic ones to determine the validity of names, members, and such. This system uses interning
+// to possibly increase performance—each type seen in code is assigned a TypeId (std::uint32_t wrapper), so equality is just integer comparison.
+//
+// Unlike the shared_ptr weirdness of SyntacticType, SemanticType is a variant of Named, TypeParam, Optional, Function, and Applied. Most of these classes are
+// exactly the same as their syntactic counterparts, but instead of storing a SyntacticTypePtr, they store a TypeId.
+//
+// All types are stored in the type arena, which maintains a vector for storage and an unordered_set for interning. Types are accessed via
+// TypeId (by index in the vector) rather than pointers/references since the vector can reallocate when resized. Interning is done by storing TypeId indices
+// in the set, whose transparent hash/equality functors dereference back into the storage vector. Finally, each type lives in exactly one place (the vector)
+// and is never copied for interning.
 
+/**
+ * Wrapper around @c std::uint32_t for type arena access.
+ */
 export struct TypeId {
   std::uint32_t value {};
 
@@ -314,8 +316,8 @@ namespace {
 }
 
 /**
- * An lvalue. Stores a bool is_mutable and a TypeId declared_type.
- * Its type may be INVALID if an error occurs in the user's code (or Flicker's code, but... you know what I mean).
+ * An lvalue. Stores a bool @c is_mutable and a Type ID @c declared_type.
+ * Its type may be @c INVALID if an error occurs in the user's code (or Flicker's code, but... you know what I mean).
  */
 export struct ObjectSymbol {
   bool is_mutable {false};
@@ -367,11 +369,11 @@ namespace {
 }
 
 /**
- * The location where the compiler's (semantic) types are stored. Consists of a vector of type objects, accessible with at(),
- * and an unordered_set for interning, so type equality can be determined cheaply by ID.
+ * The location where the compiler's (semantic) types are stored. Consists of a vector of type objects, accessible with @c at(),
+ * and an @c unordered_set for interning, so type equality can be determined cheaply by ID.
  *
  * Because the data type for storage is a vector, references and pointers are not stable (all will be invalidated on resize),
- * so access is done with a TypeId (AKA std::uint32_t).
+ * so access is done with a Type ID (@c std::uint32_t wrapper).
  */
 export class TypeArena {
   std::vector<SemanticType> types_ {};
@@ -422,8 +424,8 @@ export class TypeArena {
    * Returns the type of a class member.
    * @param id Class holding the member
    * @param member_name Name of the object in the class's symbol table
-   * @return std::nullopt if an error needs to be handled (class or member doesn't exist), and a TypeId—which could be invalid in the case of an error that's
-   *         already been handled—otherwise
+   * @return @c std::nullopt if an error needs to be handled (class or member doesn't exist), and a @c TypeId —which could be invalid in the case of an error
+   *         that's already been handled—otherwise
    */
   [[nodiscard]] std::optional<TypeId> member_type(TypeId id, const std::string& member_name) const {
     if (!id) return std::nullopt;
@@ -462,7 +464,7 @@ export class TypeArena {
    * Checks whether one type is a supertype of another, and finds the distance between them.
    * @param test Class that may be a subtype
    * @param possible_supertype Class that may be its supertype
-   * @return std::nullopt if @a possible_supertype isn't a supertype of @a test, otherwise an int, the distance in the type hierarchy between the two
+   * @return @c std::nullopt if @p possible_supertype isn't a supertype of @p test, otherwise an int, the distance in the type hierarchy between the two
    */
   [[nodiscard]] std::optional<int> is_supertype(TypeId test, TypeId possible_supertype) const {
     if (!test || !possible_supertype) return std::nullopt;

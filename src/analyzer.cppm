@@ -26,7 +26,7 @@ struct ScopeFrame {
   SymbolTable imports {};
   /**
    * Arena ID for the current class, if the scope is for a class instead of a block.
-   * Use current_class() to get the ID of the innermost class (or std::nullopt if there is no class in scope).
+   * Use @c current_class() to get the ID of the innermost class (or @c std::nullopt if there is no class in scope).
    */
   std::optional<TypeId> class_id {};
 };
@@ -44,7 +44,7 @@ struct LoopFrame {
 struct FunctionFrame {
   /**
    * Used to check return statements against the function's return type and infer the return type from returns.
-   * Token* points to the keyword "return," so if the value isn't core_types().unit_t, the token plus one should be the start of the value expr.
+   * @c Token* points to the keyword "return," so if the value isn't @c core_types().unit_t, the token plus one should be the start of the value expr.
    * It is possible for the type to be invalid, but only in the case where a return value is not inferrable.
    */
   std::vector<std::pair<TypeId, const Token*>> returns {};
@@ -108,12 +108,12 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   /**
    * Checks for duplicate names, handles error reporting, and calls a lambda to create symbol table entries.
-   * @tparam Action Lambda type for [action]
+   * @tparam Action Lambda type for @p action
    * @param kind For error reporting: whether an object, type, or namespace is being added
    * @param token Token for error location
    * @param name Symbol name to add (could be different from the token source string)
-   * @param target Scope ID in scopes_
-   * @param action Lambda containing the try_emplace into the symbol table
+   * @param target Scope ID in @c scopes_
+   * @param action Lambda containing the @c try_emplace() into the symbol table
    * @param imported Whether this is an import or local var
    */
   template <typename Action>
@@ -371,14 +371,14 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
    * Checks that each param is a subtype of what it should be.
    * @param expected Desired/valid parameter signature
    * @param actual Parameter signature given
-   * @return How many levels up the type hierarchy the parameters are in total, or nullopt if an arg isn't a subtype
+   * @return How many levels up the type hierarchy the parameters are in total, or @c std::nullopt if an arg isn't a subtype
    */
   [[nodiscard]] std::optional<int> supertype_match(const std::vector<TypeId>& expected, const std::vector<TypeId>& actual) const {
     if (expected.size() != actual.size()) return std::nullopt;
     int levels_removed {0};
     for (int i {0}; i < expected.size(); ++i)
       if (const auto l {ARENA.is_supertype(actual[i], expected[i])})
-        levels_removed += *l;
+        levels_removed += l.value();
       else return std::nullopt;
     return levels_removed;
   }
@@ -454,10 +454,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   /**
    * For either a lambda or overloaded function, catch and report errors related to arguments having the wrong type.
    * @param argument_description For error messages "{} does not accept these arguments" and "{} has no parameter signatures that match..."
-   * @param id TypeId for the function/overload being called
+   * @param id Type ID for the function/overload being called
    * @param arg_types Arguments given
    * @param where Token for error reporting—use an opening parenthesis or bracket
-   * @return Return type (for storing in expr.type), or invalid TypeId if an error happened along the way
+   * @return Return type (for storing in @c expr.type), or invalid if an error happened along the way
    * @throw std::runtime_error Type ID is invalid
    */
   TypeId check_call(std::string_view argument_description, TypeId id, const std::vector<TypeId>& arg_types, const Token* where) {
@@ -1021,7 +1021,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         report_error("Return type mismatch", where + 1);
     }
 
-    // TODO: Do what functions do: find the common supertype.
+    // TODO: Find return type (common supertype, warn if Any or Any?).
     // TODO: Error if there's a control path that doesn't return a value.
 
     functions_.pop_back();
@@ -1075,7 +1075,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     expr.type = *current_class();
   }
 
-  void visit_super_expr(const Expressions::Super& expr) override {} // TODO: Not implemented
+  void visit_super_expr(const Expressions::Super& expr) override {} // TODO: Not implemented. Consider that multiple inheritance exists.
 
   void visit_print_expr(const Expressions::Print& expr) override {
     expr.expr->VISIT;
@@ -1083,9 +1083,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
   }
 
   /**
-   * Scans loop frames looking for one with a specific label, traversing backward through loops_.
+   * Scans loop frames looking for one with a specific label, traversing backward through @c loops_.
    * @param match_label Label token to match against the name of
-   * @return nullopt if the label isn't found, otherwise the number of loops from the innermost out until it was matched (0 for innermost)
+   * @return @c std::nullopt if the label isn't found, otherwise the number of loops from the innermost out until it was matched (0 for innermost)
    */
   std::optional<int> loop_id_with_label(const Token* match_label) {
     for (auto riter {loops_.rbegin()}; riter != loops_.rend(); ++riter) {
@@ -1115,7 +1115,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   /**
    * Parses a syntactic type and converts it to a semantic type in the type arena, reporting all errors.
-   * May return TypeId::INVALID.
+   * May return @c TypeId::INVALID.
    * @param type Syntactic type
    * @return Arena type ID
    */
@@ -1202,7 +1202,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
    * Rebinds an object symbol to a new type. Used for overload sets (when a new overload is added).
    * @param name Object name to rebind
    * @param t The symbol's new type
-   * @return If the object was found in the local scope—an imported object will not be rebound, and this will return false
+   * @return Whether the object was found in the local scope—an imported object will not be rebound, and this will return false
    */
   bool edit_object_type(const std::string& name, TypeId t) {
     for (auto scope {scopes_.rbegin()}; scope != scopes_.rend(); ++scope) {

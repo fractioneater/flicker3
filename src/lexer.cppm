@@ -203,7 +203,7 @@ export class Lexer {
 
   /**
    * Creates a token of a specified type, initializing it with lexer state info and a value.
-   * Relies on make_token(type).
+   * Relies on @c make_token(type).
    * @param type Type of token to create
    * @param value Token's value (number, string, char)
    * @return A token with type, offset, length, and value data
@@ -218,14 +218,14 @@ export class Lexer {
    * Adds a diagnostic to the lexer's diagnostics vector, computing some necessary information from the offset.
    * @param message Error message
    * @param error_offset Char pos (offset) of the error
-   * @param severity Diagnostic severity (NOTE, WARN, or ERROR)
+   * @param severity Diagnostic severity (@c NOTE, @c WARNING, or @c ERROR)
    */
   void report_error(std::string&& message, std::size_t error_offset, Diagnostic::Severity severity = Diagnostic::ERROR) {
     diagnostics_.emplace_back(std::move(message), error_offset, severity);
   }
 
   /**
-   * Scans a block comment until the closing #. Allows, and tracks, nesting.
+   * Scans a block comment until the closing @c -#. Allows, and tracks, nesting.
    * @return A newline if there is one somewhere in the comment, otherwise nothing
    */
   std::optional<Token> block_comment() {
@@ -260,9 +260,9 @@ export class Lexer {
   }
 
   /**
-   * Assumes a line comment is being parsed, but will call block_comment() if it sees the next character is a hyphen.
+   * Assumes a line comment is being parsed, but will call @c block_comment() if it sees the next character is a hyphen.
    * Can scan past the end of the line if followed by another #.
-   * @return Either a newline from block_comment() or nothing
+   * @return Either a newline from @c block_comment() or nothing
    */
   std::optional<Token> line_comment() {
     if (peek() == '-') return block_comment();
@@ -383,25 +383,25 @@ export class Lexer {
 
   /**
    * Scans a double-quote delineated string, allowing newlines and the following escape codes:
-   * - \\\\ backslash
-   * - \" double quote
-   * - \\= non-interpolating equals sign
-   * - \\0 null character
-   * - \\a alert/bell
-   * - \\b backspace
-   * - \\e escape (\\033)
-   * - \\f form feed
-   * - \\n newline
-   * - \\r carriage return
-   * - \\t horizontal tab
-   * - \\u.... four-digit Unicode escape
-   * - \\U........ eight-digit Unicode escape
-   * - \\v vertical tab
-   * - \\x.. two-digit hex byte
-   * @return Either a TOKEN_STRING or a TOKEN_INTERPOLATION depending on the string's content
+   * - @c \\ backslash
+   * - @c \" double quote
+   * - @c \= non-interpolating equals sign
+   * - @c \0 null character
+   * - @c \a alert/bell
+   * - @c \b backspace
+   * - @c \e escape (@c \033)
+   * - @c \f form feed
+   * - @c \n newline
+   * - @c \r carriage return
+   * - @c \t horizontal tab
+   * - @c \u____ four-digit Unicode escape
+   * - @c \U________ eight-digit Unicode escape
+   * - @c \v vertical tab
+   * - @c \x__ two-digit hex byte
+   * @return Either a @c TOKEN_STRING or a @c TOKEN_INTERPOLATION depending on the string's content
    */
   [[nodiscard]] Token string() {
-    // An interpolation token means the start of interpolation; it will have values in between and then a TOKEN_STRING to close it.
+    // An interpolation token means the start of interpolation; it will have values in between and then a @c TOKEN_STRING to close it.
     // The type is a string unless interpolation is found.
     TokenType type {TOKEN_STRING};
     std::string buffer {};
@@ -481,8 +481,8 @@ export class Lexer {
   }
 
   /**
-   * Scans a single character, delineated with single-quotes. Allows most of the same escape sequences that string() allows.
-   * @return A TOKEN_CHARACTER, not to be confused with one of Tolkien's characters (ex. Sam or Treebeard)
+   * Scans a single character, delineated with single-quotes. Allows most of the same escape sequences that @c string() allows.
+   * @return A @c TOKEN_CHARACTER, not to be confused with one of Tolkien's characters (ex. Sam or Treebeard)
    */
   [[nodiscard]] Token character() {
     char value {};
@@ -548,7 +548,7 @@ export class Lexer {
 
   /**
    * Scans a hexadecimal number. No support for floating point or exponents.
-   * @return A TOKEN_NUMBER
+   * @return A @c TOKEN_NUMBER
    */
   [[nodiscard]] Token hex_number() {
     const auto is_hex_digit {
@@ -575,7 +575,7 @@ export class Lexer {
 
   /**
    * Scans a binary number. No support for floating point or exponents.
-   * @return A TOKEN_NUMBER
+   * @return A @c TOKEN_NUMBER
    */
   [[nodiscard]] Token binary_number() {
     const auto is_binary_digit {[](char c) { return c == '0' || c == '1'; }};
@@ -667,7 +667,7 @@ export class Lexer {
 
   /**
    * Check for indents or dedents. Should only be called at the start of a line.
-   * @return An indent or dedent token if applicable, otherwise std::nullopt
+   * @return An indent or dedent token if applicable, otherwise @c std::nullopt
    */
   std::optional<Token> indentation() {
     // Loop through characters until something significant (not whitespace or comment) is found.
@@ -894,7 +894,7 @@ export class Lexer {
   /**
    * Returns a string of the whole line that contains a given offset.
    * @param offset Beginning of the range, as a char index in the source file
-   * @return A string_view WITHOUT a trailing newline, viewing the source
+   * @return A @c std::string_view WITHOUT a trailing newline, viewing the source
    */
   [[nodiscard]] std::string_view offset_to_line_string(std::size_t offset) const {
     if (line_offsets_.empty()) return ""; // Shouldn't happen; line_offsets_ is initialized with 0.

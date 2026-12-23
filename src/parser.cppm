@@ -86,9 +86,9 @@ export class Parser {
   }
 
   /**
-   * Returns a Boolean, true if the next token is a certain type.
+   * Returns true if the next token is a certain type.
    * @param type Type to check for
-   * @return A boolean, true if the token matches 'type'
+   * @return A boolean, true if the token matches @p type
    */
   [[nodiscard]] bool check(TokenType type) const {
     return current_->type == type;
@@ -97,7 +97,7 @@ export class Parser {
   /**
    * Advances if the next token matches a certain type, otherwise returns false.
    * @param type Type to check for
-   * @return A boolean, true if the token matches 'type'
+   * @return A boolean, true if the token matches @p type
    */
   bool match(TokenType type) {
     if (!check(type)) return false;
@@ -106,7 +106,7 @@ export class Parser {
   }
 
   /**
-   * Consume as many TOKEN_LINEs as are available, returning true if one was found.
+   * Consume as many @c TOKEN_LINE newlines as are available, returning true if one was found.
    * @return Whether at least one newline was found
    */
   bool match_line() {
@@ -116,9 +116,10 @@ export class Parser {
   }
 
   /**
-   * Consume as many TOKEN_LINES as are available, as well as the token afterward, but consume NOTHING if the token after a set of lines is not 'type'.
+   * Consume as many @c TOKEN_LINE newlines as are available, as well as the token afterward, but consume NOTHING if the token after a set of lines is not
+   * @p type.
    * @param type Type to check for
-   * @return A boolean, true if the token after newlines matches 'type'
+   * @return A boolean, true if the token after newlines matches @p type
    */
   bool match_after_newlines(TokenType type) {
     // Taking advantage of infinite lookahead here.
@@ -134,7 +135,7 @@ export class Parser {
   /**
    * Advances if the next token matches a certain operator precedence, otherwise returns false.
    * @param prec Precedence to check for
-   * @return A boolean, true if the token's precedence matches prec
+   * @return A boolean, true if the token's precedence matches @p prec
    */
   bool match_precedence(Precedence prec) {
     if (RULES[current_->type].prec != prec) return false;
@@ -172,7 +173,7 @@ export class Parser {
   }
 
   /**
-   * Consumes a chain of TOKEN_LINEs if there are any, otherwise creates an error.
+   * Consumes a chain of @c TOKEN_LINE newlines if there are any, otherwise creates an error.
    * @param message Error message
    * @param error_token Token to associate the error with
    */
@@ -184,7 +185,7 @@ export class Parser {
   /**
    * Parses a comma-separated list of anything up to a closing character, TRAILING COMMAS ALLOWED.
    * @tparam T Type of items in the result list
-   * @param end_type TokenType of the closing character
+   * @param end_type @c TokenType of the closing character
    * @param parse_item Function to parse a single item
    * @return List of items until closing character
    */
@@ -506,8 +507,8 @@ export class Parser {
 
   /**
    * Interprets and parses the next few tokens as a user-representable type of any complexity.
-   * This includes optionals, applied types, function types, and named types (see type.cppm for explanation).
-   * @return Type parsed (possibly nullptr in error case)
+   * This includes optionals, applied types, function types, and named types (see @e type.cppm for explanation).
+   * @return Type parsed (possibly @c nullptr in error case)
    */
   SyntacticTypePtr broad_type() {
     // Check for function type first.
@@ -522,8 +523,8 @@ export class Parser {
   }
 
   /**
-   * Parses a function type, like this: (String, String) -> String.
-   * @return Function type parsed (possibly nullptr in error case)
+   * Parses a function type, like this: @code(String, String) -> String@endcode.
+   * @return Function type parsed (possibly @c nullptr in error case)
    */
   SyntacticTypePtr function_type() {
     std::vector param_types {
@@ -540,9 +541,9 @@ export class Parser {
 
   /**
    * Parses a type that is not a function type—could be applied (with generics), nullable, or anything but a function type.
-   * @param thing_to_look_for For the error message of the expect(IDENTIFIER)—this type always starts with an identifier—"Expecting " + thing_to_look_for
-   * @param allow_generics Whether applied types are allowed.
-   * @return Type parsed (possibly nullptr in error case)
+   * @param thing_to_look_for For the error message of the @c expect(IDENTIFIER) —this type always starts with an identifier—"Expecting {}"
+   * @param allow_generics Whether applied types are allowed
+   * @return Type parsed (possibly @c nullptr in error case)
    */
   SyntacticTypePtr standard_type(const std::string& thing_to_look_for, bool allow_generics) {
     if (match(TOKEN_LEFT_PAREN)) {
@@ -726,9 +727,10 @@ export class Parser {
     return statement();
   }
 
-  /** Parse a code block (block_or_statement()) starting with a leading word, or return Statements::Pass if the leading word is not found.
+  /**
+   * Parse a code block (@c block_or_statement()) starting with a leading word, or return @c Statements::Pass if the leading word is not found.
    * @param type The token to start the block
-   * @return Statement inside the parsed block, or Pass
+   * @return Statement inside the parsed block, or @c Pass
    */
   StmtNode optional_block(TokenType type) {
     if (match_after_newlines(type)) // Won't consume newlines if there isn't an else/around afterward.
@@ -1339,7 +1341,7 @@ export class Parser {
   [[nodiscard]] const std::vector<Token>& get_tokens() const { return tokens_; }
 
   /**
-   * Parses the input token stream and generates an AST which is stored in program_ if there are no errors.
+   * Parses the input token stream and generates an AST which is stored in @c program_ if there are no errors.
    * @return True if parsing completes without syntax errors; otherwise false
    */
   StmtNode parse() {
@@ -1353,8 +1355,8 @@ export class Parser {
   }
 
   /**
-   * Output in GraphViz DOT format, to a file specified by DEBUG_DOT_FILENAME, from the tree stored in program_.
-   * There must be a tree already—parse() must have been called.
+   * Output in GraphViz DOT format, to a file specified by @c DEBUG_DOT_FILENAME, from the tree stored in @c program_.
+   * There must be a tree already—@c parse() must have been called.
    */
   void output_dot() const {
     if (program_ == nullptr) {

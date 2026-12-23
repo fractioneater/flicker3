@@ -194,10 +194,11 @@ struct StandardModule : Module {
 };
 
 /**
- * CoreModule, which is almost exactly the same as StandardModule, but its name is always "core," and it has small behavioral differences:
+ * @c CoreModule, which is almost exactly the same as @c StandardModule, but its name is always "core," and it has small behavioral differences:
  * - There's only one of it.
- * - Debug outputs (PRINT_TOKENS, OUTPUT_DOT, PRINT_CODE, TRACE_EXECUTION) will only happen when the flag in common.h is set to 2.
- * - OUTPUT_DOT waits until the user presses Enter in case they want to read the DOT tree before it's overwritten by another module's output.
+ * - Debug outputs (@c DEBUG_PRINT_TOKENS, @c DEBUG_PRINT_DOT, @c DEBUG_PRINT_CODE, @c DEBUG_TRACE_EXECUTION) will only happen when the flag in @e common.h is
+ *   set to 2.
+ * - @c DEBUG_PRINT_DOT waits until the user presses Enter in case they want to read the DOT tree before it's overwritten by another module's output.
  * - It remembers its types for other modules to use.
  */
 struct CoreModule : Module {
@@ -296,8 +297,8 @@ export class ModuleLoader : public AnalyzerHost {
   /**
    * Loads a module by a filepath.
    * @param path File path to load
-   * @return Same as try_emplace—a pair, the first of which is an iterator to the possibly loaded module, and the second of which is a bool of whether the
-   *         module was loaded
+   * @return Same as @c try_emplace() —a pair, the first of which is an iterator to the possibly loaded module, and the second of which is a bool of whether
+   *         the module was newly inserted into @c loaded_.
    */
   std::pair<std::unordered_map<std::string, StandardModule>::iterator, bool> load_by_path(const std::string& path) {
     // Module name

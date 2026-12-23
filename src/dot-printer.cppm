@@ -611,9 +611,9 @@ class DotTreeWalker {
 };
 
 /**
- * Exports a  parse tree to GraphViz DOT format.
+ * Exports a parse tree to GraphViz DOT format.
  * @param tree Parse tree to export
- * @return A string containing the DOT representation of the tree
+ * @return A string containing the DOT representation of @p tree
  */
 export std::string to_dot(const std::vector<StmtNode>& tree) {
   DotTreeWalker walker {};
