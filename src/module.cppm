@@ -252,10 +252,9 @@ export class ModuleLoader : public AnalyzerHost {
 
   std::filesystem::path current_path_ {"./"};
 
-  TypeId define_core_class(const std::string& name, int arity, std::vector<TypeId>&& supertypes) {
+  TypeId define_core_class(const std::string& name, int arity) {
     // Add to type arena.
     const TypeId id {types_.new_named(std::string {name}, arity)};
-    types_.define_supertypes(id, std::move(supertypes));
     // Add to symbol table.
     core_->analyzer.define_core_class(name, id);
     return id;
@@ -265,22 +264,35 @@ export class ModuleLoader : public AnalyzerHost {
     if (core_ != nullptr) return;
     core_ = std::make_unique<CoreModule>(*this);
 
-    // Initialize types
-    const TypeId any_t {define_core_class("Any", 0, {})};
+    // Initialize basic types that others rely on.
+    // Any is the top type. When a class is created, we need to add Any to its supertypes.
+    const TypeId any_t {define_core_class("Any", 0)};
+    const TypeId any_opt_t {types_.add(Optional {any_t})};
+    types_.define_supertypes(any_t, {any_opt_t});
+    core_->types.any_t     = any_t;
+    core_->types.any_opt_t = any_opt_t;
+
+    // Nothing is a bottom type—a subtype of everything—so when a class is created, we need to add it to Nothing's supertypes.
+    const TypeId nothing_t {define_core_class("Nothing", 0)};
+    const TypeId nothing_opt_t {types_.add(Optional {nothing_t})};
+    types_.define_supertypes(nothing_t, {nothing_opt_t});
+    core_->types.nothing_t     = nothing_t;
+    core_->types.nothing_opt_t = nothing_opt_t;
 
     core_->compile();
 
+    // The rest of the types were in core.fl and compiled on the line above.
     const TypeId bool_t {*core_->analyzer.find_type("Bool")};
     const TypeId char_t {*core_->analyzer.find_type("Char")};
     const TypeId list_t {*core_->analyzer.find_type("List")};
     const TypeId map_t {*core_->analyzer.find_type("Map")};
-    const TypeId nothing_t {*core_->analyzer.find_type("Nothing")};
     const TypeId number_t {*core_->analyzer.find_type("Number")};
     const TypeId sequence_t {*core_->analyzer.find_type("Sequence")};
     const TypeId string_t {*core_->analyzer.find_type("String")};
     const TypeId unit_t {*core_->analyzer.find_type("Unit")};
 
-    core_->types = CoreTypes {any_t, bool_t, char_t, list_t, map_t, nothing_t, number_t, sequence_t, string_t, unit_t};
+    // Initialize all at once to ensure nothing is forgotten.
+    core_->types = CoreTypes {any_t, any_opt_t, bool_t, char_t, list_t, map_t, nothing_t, nothing_opt_t, number_t, sequence_t, string_t, unit_t};
   }
 
   public:

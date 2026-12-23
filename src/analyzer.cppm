@@ -201,11 +201,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     if (stmt.initializer) {
       stmt.initializer->VISIT;
       if (stmt.initializer->type && declared_type.has_value()) {
-        // TODO NEXT: Nothing? isn't a subtype of Number?
         const auto super_dist {ARENA.is_supertype(stmt.initializer->type, *declared_type)};
         if (!super_dist.has_value())
           report_error("Value type does not match annotation", stmt.identifier + 2);
-        else if (*super_dist == 0)
+        else if (*super_dist == 0 && declared_type != host_.core_types().nothing_opt_t) // Nothing? is special because it can only hold nil.
           report_error("Unnecessary type annotation", stmt.identifier + 2, Diagnostic::NOTE);
       } else if (!(stmt.initializer->type || declared_type.has_value())) {
         report_error("Not enough type information to declare variable", stmt.identifier);
@@ -498,7 +497,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   void visit_class_stmt(const Statements::Class& stmt) override {
     // Create the class type, but we won't define it in the scope yet.
-    const TypeId t {ARENA.new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
+    const TypeId id {ARENA.new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
 
     const std::size_t class_containing_scope {LAST_SCOPE};
     begin_scope();
@@ -524,7 +523,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         add_object_safe(identifier, {modifier == Param::VAR, semantic_param_type});
       }
     }
-    ARENA.define_constructor(t, std::move(params));
+    ARENA.define_constructor(id, std::move(params));
 
     // Superclass initializers may use constructor-only params (without var or val prefix), so we open a temporary scope and toss them in.
     begin_scope();
@@ -587,12 +586,24 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
     // TODO THIRD: Fix this somehow: Currently, String isn't a subclass of Sequence because it's a subclass of "Sequence of Char" instead.
 
-    // And if it doesn't have something else to link it to Any, we'll fix that.
-    if (supertypes.empty() && t != host_.core_types().any_t) supertypes.emplace_back(host_.core_types().any_t);
-    ARENA.define_supertypes(t, std::move(supertypes));
+    // If it doesn't have something else to link it to Any, we'll fix that.
+    if (supertypes.empty()) supertypes.emplace_back(host_.core_types().any_t);
+    std::vector<TypeId> optional_supertypes {};
+    for (const auto super : supertypes) {
+      // This will run into duplicates, but add() should ignore them.
+      optional_supertypes.emplace_back(ARENA.add(Optional {super}));
+    }
+    ARENA.define_supertypes(id, std::move(supertypes));
+    const TypeId opt_id {ARENA.add(Optional {id})};
+    ARENA.define_supertypes(opt_id, std::move(optional_supertypes));
+    // Make this a supertype of Nothing.
+    ARENA.add_supertype(host_.core_types().nothing_t, id);
+    // Nothing? and the class itself need to be a subtype of its optional form.
+    ARENA.add_supertype(host_.core_types().nothing_opt_t, opt_id);
+    ARENA.add_supertype(id, opt_id);
 
     // Now it's time to define the class name so it can be used inside itself.
-    add_type_safe(stmt.identifier, t);
+    add_type_safe(stmt.identifier, id);
 
     // Visit namespace items first—they don't need anything but the constructor to be declared already, but other members rely on them being declared.
     if (!stmt.namespace_items.empty()) {
@@ -607,7 +618,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
       store_scope_as_namespace(class_containing_scope, stmt.identifier);
     }
 
-    scopes_.back().class_id = t; // This marks the start of the region where 'this' is allowed.
+    scopes_.back().class_id = id; // This marks the start of the region where 'this' is allowed.
 
     // TODO: Bad to have these sequential.
     // This needs to be inside the class scope to make members accessible in the initializer.
@@ -627,7 +638,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // type table is never used—I think.
     store_scope_as_members(); // End class scope.
     // Yes, this happened above, and now it's happening below. It's because this is the outer scope.
-    add_type_safe(stmt.identifier, t);
+    add_type_safe(stmt.identifier, id);
   }
 
   void visit_namespace_stmt(const Statements::Namespace& stmt) override {
@@ -889,7 +900,6 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
       // Third, make sure the type matches.
       if (expr.value->type && obj->declared_type && !ARENA.is_supertype(expr.value->type, obj->declared_type)) {
-        // TODO NEXT: Number isn't a subtype of Number?
         report_error("Reassignment cannot change the type of a variable", expr.op);
       }
     } else if (const auto subscript {std::dynamic_pointer_cast<Expressions::Subscript>(expr.target)}) {

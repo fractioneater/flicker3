@@ -38,9 +38,6 @@ export namespace Core {
     "  is Sequence of Char\n"
     "  fun test() = \"...\"\n"
     "\n"
-    "class Nothing\n"
-    "  fun test() = \"...\"\n"
-    "\n"
     "class Number\n"
     "  fun test() = \"...\"\n"
   };

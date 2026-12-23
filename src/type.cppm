@@ -395,6 +395,11 @@ export class TypeArena {
     return add(Named {std::move(name), arity});
   }
 
+  /**
+   * Adds a type to the arena if it does not already exist, and creates its @c TypeDefinition.
+   * @param t Type object to put into the arena
+   * @return The ID of @p t for future lookup
+   */
   TypeId add(SemanticType&& t) {
     // Check by value with transparent lookup—no copy needed!
     if (const auto existing {interned_.find(t)}; existing != interned_.end()) return *existing;
@@ -453,11 +458,22 @@ export class TypeArena {
    * Defines supertypes for a type definition.
    * Why do we call it inheritance in programming? You're only supposed to inherit things when the ancestor dies in real life. I don't get it.
    * As the usage of the word "define" suggests, this should only be called once per type, because it overwrites the supertype vector.
-   * @param id TypeId to add supertypes to
-   * @param supertypes Supertypes to add to the definition
+   * @param id Type ID to add @p supertypes to
+   * @param supertypes Supertypes to add to the definition at @p id
    */
   void define_supertypes(TypeId id, std::vector<TypeId>&& supertypes) {
     if (id) definitions_[id.value].supertypes = std::move(supertypes);
+  }
+
+  /**
+   * Adds a supertype to a type definition unless it's already present.
+   * @param id Type ID to add @p super to
+   * @param super Supertype to add to the definition at @p id
+   */
+  void add_supertype(TypeId id, TypeId super) {
+    if (id && super)
+      if (!std::ranges::contains(definitions_[id.value].supertypes, super))
+        definitions_[id.value].supertypes.emplace_back(super);
   }
 
   /**

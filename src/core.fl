@@ -24,8 +24,5 @@ class String
   is Sequence of Char
   fun test() = "..."
 
-class Nothing
-  fun test() = "..."
-
 class Number
   fun test() = "..."

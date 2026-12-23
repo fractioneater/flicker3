@@ -1,7 +1,7 @@
-using "testdir/bagel3.fl" for *
+var f: Number? = 3
+var g: Number?
+var h: Any = 3
+var i: Any? = 3
 
-var alphabet = 6
-
-alphabet[3] = 9
-
-alphabet.test(0)
+each t in "abcd"
+  print t
