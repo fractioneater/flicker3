@@ -1,0 +1,11 @@
+class Parent of T (value: T)
+  init do pass
+
+class WrongChild
+  is Parent of Number ("wrong")
+
+class ListParent of T (value: List of T)
+  init do pass
+
+class WrongListChild (value: List of String)
+  is ListParent of Number (value)

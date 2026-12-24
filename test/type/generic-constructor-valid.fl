@@ -1,0 +1,20 @@
+class Parent of T (value: T)
+  init do pass
+
+class NumberChild
+  is Parent of Number (3)
+
+class GenericChild of T (value: T)
+  is Parent of T (value)
+
+class ListParent of T (value: List of T)
+  init do pass
+
+class ListChild of T (value: List of T)
+  is ListParent of T (value)
+
+class OptionalParent of T (value: T?)
+  init do pass
+
+class OptionalChild
+  is OptionalParent of Number (3)
