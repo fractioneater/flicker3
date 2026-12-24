@@ -525,6 +525,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
     ARENA.define_constructor(id, std::move(params));
 
+    // Visit important aliases/imports even before supertypes are known.
+    for (const auto& decl : stmt.preamble) decl->VISIT;
+
     // Superclass initializers may use constructor-only params (without var or val prefix), so we open a temporary scope and toss them in.
     begin_scope();
     for (const auto& [token, symbol] : ctor_only_params) add_object_safe(token, symbol);
@@ -539,9 +542,11 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         if (!semantic_t) continue;
 
         int actual_type_param_count {0};
+        std::vector<TypeId> type_args {};
         const SemanticType* arena_type {&ARENA.at(semantic_t)};
         if (std::holds_alternative<Applied>(*arena_type)) {
           const auto& [base, args_] {std::get<Applied>(*arena_type)};
+          type_args               = args_;
           actual_type_param_count = static_cast<int>(args_.size());
           arena_type              = &ARENA.at(base);
         }
@@ -551,18 +556,18 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
           continue;
         }
 
-        const auto& [super_name, expected_type_param_count, constructor] {std::get<Named>(*arena_type)};
+        auto [super_name, expected_type_param_count, v, constructor] {std::get<Named>(*arena_type)};
         // Possible error #1: mismatch in type parameters.
         if (actual_type_param_count != expected_type_param_count) {
           // All this for helpful error messages.
-          std::string blah {" of"};
+          std::string blah {};
           blah.reserve(2 * expected_type_param_count);
           for (int i {0}; i < expected_type_param_count; ++i) {
             blah += ' ';
             blah += static_cast<char>(65 + i);
           }
           Diagnostic context {
-            std::format("Expecting something like this: 'is {}{}'", super_name, expected_type_param_count > 0 ? blah : ""),
+            std::format("Expecting something like this: 'is {} of{}'", super_name, expected_type_param_count > 0 ? blah : ""),
             Diagnostic::NOTE
           };
           report_error(
@@ -574,6 +579,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
           );
         }
         // Possible error #2: mismatch in constructor parameters.
+        for (auto& param : constructor) param = ARENA.substitute_type_params(param, super_name, type_args);
         // Temporary function is constructed but the return value (semantic_t) is ignored—it would be passed back from check_parameter_lists_match
         std::vector valid_signatures {Function {constructor, semantic_t}};
         ensure_matching_args("Superclass constructor", valid_signatures, arg_types, where);
@@ -584,23 +590,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
     end_scope(); // End the temp scope for constructor-only params.
 
-    // TODO THIRD: Fix this somehow: Currently, String isn't a subclass of Sequence because it's a subclass of "Sequence of Char" instead.
-
     // If it doesn't have something else to link it to Any, we'll fix that.
     if (supertypes.empty()) supertypes.emplace_back(host_.core_types().any_t);
-    std::vector<TypeId> optional_supertypes {};
-    for (const auto super : supertypes) {
-      // This will run into duplicates, but add() should ignore them.
-      optional_supertypes.emplace_back(ARENA.add(Optional {super}));
-    }
     ARENA.define_supertypes(id, std::move(supertypes));
-    const TypeId opt_id {ARENA.add(Optional {id})};
-    ARENA.define_supertypes(opt_id, std::move(optional_supertypes));
-    // Make this a supertype of Nothing.
-    ARENA.add_supertype(host_.core_types().nothing_t, id);
-    // Nothing? and the class itself need to be a subtype of its optional form.
-    ARENA.add_supertype(host_.core_types().nothing_opt_t, opt_id);
-    ARENA.add_supertype(id, opt_id);
 
     // Now it's time to define the class name so it can be used inside itself.
     add_type_safe(stmt.identifier, id);
@@ -620,9 +612,9 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
     scopes_.back().class_id = id; // This marks the start of the region where 'this' is allowed.
 
-    // TODO: Bad to have these sequential.
+    // TODO: Bad to have these sequential... is it?
     // This needs to be inside the class scope to make members accessible in the initializer.
-    for (const auto& it : stmt.declarations) it->VISIT;
+    for (const auto& decl : stmt.declarations) decl->VISIT;
 
     // Visit initializer. It can actually be null (as opposed to just Statements::Pass), so it's best to use an if check.
     if (stmt.initializer) {
@@ -698,7 +690,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
   }
 
-  void visit_typealias_stmt(const Statements::Typealias& stmt) override {
+  void visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
     add_type_safe(stmt.identifier, resolve_syntactic_type(stmt.type));
   }
 

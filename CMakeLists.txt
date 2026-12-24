@@ -73,6 +73,11 @@ target_link_libraries(test_lexer GTest::gtest_main flicker_lib)
 add_executable(test_parser test/parser-test.cpp)
 target_link_libraries(test_parser GTest::gtest_main flicker_lib)
 
+# Type test
+add_executable(test_type test/type-test.cpp)
+target_link_libraries(test_type GTest::gtest_main flicker_lib)
+
 include(GoogleTest)
 gtest_discover_tests(test_lexer)
 gtest_discover_tests(test_parser)
+gtest_discover_tests(test_type)

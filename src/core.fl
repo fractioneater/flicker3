@@ -16,8 +16,6 @@ class List of A
   fun test() = "..."
 
 class Map of A
-  is Sequence of A
-
   fun test() = "..."
 
 class String

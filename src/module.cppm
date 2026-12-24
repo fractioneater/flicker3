@@ -291,6 +291,8 @@ export class ModuleLoader : public AnalyzerHost {
     core_->types.nothing_t     = nothing_t;
     core_->types.nothing_opt_t = nothing_opt_t;
 
+    types_.set_top_bottom_types(any_t, nothing_t);
+
     core_->compile();
 
     // The rest of the types were in core.fl and compiled on the line above.

@@ -64,6 +64,8 @@ class DotTreeWalker {
 
     void visit_class_stmt(const Statements::Class& stmt) override {
       const int parent_id {owner_.current_parent_id_};
+      for (const auto& a : stmt.preamble)
+        owner_.walk(a, parent_id);
       for (const auto& a : stmt.namespace_items)
         owner_.walk(a, parent_id);
       if (stmt.initializer)
@@ -79,7 +81,7 @@ class DotTreeWalker {
 
     void visit_import_stmt(const Statements::Import& stmt) override {}
 
-    void visit_typealias_stmt(const Statements::Typealias& stmt) override {
+    void visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
       owner_.walk(stmt.type, owner_.current_parent_id_);
     }
 
@@ -339,7 +341,7 @@ class DotTreeWalker {
       return blah;
     }
 
-    std::string visit_typealias_stmt(const Statements::Typealias& stmt) override {
+    std::string visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
       std::string blah {"typealias "};
       blah += stmt.identifier->src_string;
       blah += " = ...";

@@ -2,6 +2,7 @@
 
 import lexer;
 import parser;
+import ast;
 import vm;
 
 import std;
@@ -39,6 +40,57 @@ TEST(GeneralParsing, ComplexFunction) {
   Parser parser {lexer};
   parser.parse();
   EXPECT_TRUE(parser.get_diagnostics().empty());
+}
+
+TEST(GeneralParsing, ClassUsingPreamble) {
+  const std::string src {
+    "class Child of A\n"
+    "  using First = List of A\n"
+    "  using Second = First\n"
+    "  is Parent of Second\n"
+    "  is Other\n"
+    "  using BodyAlias = A\n"
+    "  var value: BodyAlias?\n"
+  };
+  Lexer lexer {src};
+  Parser parser {lexer};
+  const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
+  ASSERT_TRUE(parser.get_diagnostics().empty());
+  ASSERT_TRUE(program);
+  ASSERT_EQ(program->items.size(), 1);
+  const auto cls {std::dynamic_pointer_cast<Statements::Class>(program->items[0])};
+  ASSERT_TRUE(cls);
+  ASSERT_EQ(cls->preamble.size(), 2);
+  const auto first {std::dynamic_pointer_cast<Statements::TypeAlias>(cls->preamble[0])};
+  const auto second {std::dynamic_pointer_cast<Statements::TypeAlias>(cls->preamble[1])};
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(second);
+  EXPECT_EQ(first->identifier->src_string, "First");
+  EXPECT_EQ(second->identifier->src_string, "Second");
+  EXPECT_EQ(cls->supertypes.size(), 2);
+  ASSERT_EQ(cls->declarations.size(), 2);
+  EXPECT_TRUE(std::dynamic_pointer_cast<Statements::TypeAlias>(cls->declarations[0]));
+}
+
+TEST(GeneralParsing, ClassPreambleWithoutSupertypes) {
+  const std::string src {"class Example\n  using \"module\"\n  using Alias = Number\n  var value: Alias?\n"};
+  Lexer lexer {src};
+  Parser parser {lexer};
+  const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
+  ASSERT_TRUE(parser.get_diagnostics().empty());
+  const auto cls {std::dynamic_pointer_cast<Statements::Class>(program->items[0])};
+  ASSERT_TRUE(cls);
+  ASSERT_EQ(cls->preamble.size(), 2);
+  EXPECT_TRUE(std::dynamic_pointer_cast<Statements::Import>(cls->preamble[0]));
+  EXPECT_EQ(cls->declarations.size(), 1);
+}
+
+TEST(ParseErrors, UsingBetweenSupertypes) {
+  const std::string src {"class Example\n  is First\n  using Alias = Number\n  is Second\n"};
+  Lexer lexer {src};
+  Parser parser {lexer};
+  parser.parse();
+  EXPECT_TRUE(parser.encountered_halt());
 }
 
 // Error recovery!

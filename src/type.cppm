@@ -63,7 +63,7 @@ export struct AppliedType final : SyntacticType {
   SyntacticTypePtr constructor {};
   std::vector<SyntacticTypePtr> args {};
 
-  AppliedType(const SyntacticTypePtr& constructor, std::vector<SyntacticTypePtr> args) : constructor {std::move(constructor)}, args {std::move(args)} {}
+  AppliedType(SyntacticTypePtr constructor, std::vector<SyntacticTypePtr> args) : constructor {std::move(constructor)}, args {std::move(args)} {}
   [[nodiscard]] TypeKind kind() const override { return TypeKind::APPLIED; }
   [[nodiscard]] std::string to_string() const override { return constructor->to_string() + " of " + args_to_string(); }
 
@@ -80,7 +80,7 @@ export struct AppliedType final : SyntacticType {
 export struct OptionalType final : SyntacticType {
   SyntacticTypePtr inner {};
 
-  explicit OptionalType(const SyntacticTypePtr& inner) : inner {std::move(inner)} {}
+  explicit OptionalType(SyntacticTypePtr inner) : inner {std::move(inner)} {}
   [[nodiscard]] TypeKind kind() const override { return TypeKind::OPTIONAL; }
   [[nodiscard]] std::string to_string() const override { return inner->to_string() + "?"; }
 };
@@ -89,7 +89,7 @@ export struct FunctionType final : SyntacticType {
   std::vector<SyntacticTypePtr> params {};
   SyntacticTypePtr return_type {};
 
-  FunctionType(std::vector<SyntacticTypePtr> params, const SyntacticTypePtr& return_type) : params {std::move(params)}, return_type {std::move(return_type)} {}
+  FunctionType(std::vector<SyntacticTypePtr> params, SyntacticTypePtr return_type) : params {std::move(params)}, return_type {std::move(return_type)} {}
   [[nodiscard]] TypeKind kind() const override { return TypeKind::FUNCTION; }
 
   [[nodiscard]] std::string to_string() const override {
@@ -153,11 +153,15 @@ export struct TypeId {
   constexpr explicit operator bool() const { return value != INVALID; }
 };
 
-using TypeDefId = std::uint32_t;
+enum class Variance { INVARIANT, CONTRAVARIANT, COVARIANT };
 
 export struct Named {
-  std::string name {}; // For hashing and error messages.
-  int arity {0};       // In case this is a template type.
+  // For hashing and error messages.
+  std::string name {};
+  // In case this is a template type.
+  int arity {0};
+  Variance variance {Variance::INVARIANT};
+  // Params stored here.
   std::vector<TypeId> constructor {};
   bool operator==(const Named& other) const = default;
 };
@@ -287,9 +291,7 @@ namespace {
         else if constexpr (std::is_same_v<A, OverloadSet>) return hash_overload_set(k);
         else if constexpr (std::is_same_v<A, Applied>) return hash_applied(k);
         else static_assert(false, "SemanticType visitor isn't exhaustive!");
-        return 0;
-      },
-      t
+      }, t
     );
   }
 
@@ -381,14 +383,46 @@ export class TypeArena {
 
   std::vector<TypeDefinition> definitions_ {};
 
+  TypeId top_type_ {};
+  TypeId bottom_type_ {};
+
   [[nodiscard]] const SemanticType& at_(TypeId id) const {
     return types_[id.value];
+  }
+
+  /**
+   * @brief Exposed publicly through @c substitute_type_params().
+   */
+  template <typename Intern>
+  static TypeId substitute_(const TypeArena*& arena, TypeId id, const std::string& host, const std::vector<TypeId>& args, Intern& intern) {
+    if (!id) return id;
+    const SemanticType type {arena->at_(id)};
+    if (const auto* param {std::get_if<TypeParam>(&type)}) {
+      if (param->host_name == host && param->index >= 0 && static_cast<std::size_t>(param->index) < args.size()) return args[param->index];
+      return id;
+    }
+
+    SemanticType replacement {type};
+    if (auto* optional {std::get_if<Optional>(&replacement)}) optional->inner = substitute_(arena, optional->inner, host, args, intern);
+    else if (auto* applied {std::get_if<Applied>(&replacement)}) {
+      applied->base = substitute_(arena, applied->base, host, args, intern);
+      for (auto& arg : applied->args) arg = substitute_(arena, arg, host, args, intern);
+    } else if (auto* function {std::get_if<Function>(&replacement)}) {
+      for (auto& param : function->params) param = substitute_(arena, param, host, args, intern);
+      function->return_type = substitute_(arena, function->return_type, host, args, intern);
+    } else return id;
+    return replacement == type ? id : intern(std::move(replacement));
   }
 
   public:
   TypeArena() : interned_(TYPE_ARENA_RESERVE_SIZE, ArenaTypeHash {&types_}, ArenaTypeEq {&types_}) {
     types_.reserve(TYPE_ARENA_RESERVE_SIZE);
     definitions_.reserve(TYPE_ARENA_RESERVE_SIZE);
+  }
+
+  void set_top_bottom_types(TypeId top, TypeId bottom) {
+    top_type_    = top;
+    bottom_type_ = bottom;
   }
 
   TypeId new_named(std::string&& name, int arity) {
@@ -477,19 +511,149 @@ export class TypeArena {
   }
 
   /**
+   * Checks whether a type contains a type parameter, like T in List of T.
+   * Looks inside optional types, applied types, and function types—but not named types or overload sets.
+   * @param id Type to check; an invalid ID is treated as having no type parameter
+   * @return Whether a type parameter was found
+   */
+  [[nodiscard]] bool contains_type_param(TypeId id) const {
+    if (!id) return false;
+    const auto& type {at_(id)};
+    if (std::holds_alternative<TypeParam>(type)) return true;
+    if (const auto* optional {std::get_if<Optional>(&type)}) return contains_type_param(optional->inner);
+    if (const auto* applied {std::get_if<Applied>(&type)})
+      return contains_type_param(applied->base) || std::ranges::any_of(applied->args, [this](TypeId arg) { return contains_type_param(arg); });
+    if (const auto* function {std::get_if<Function>(&type)})
+      return contains_type_param(function->return_type) || std::ranges::any_of(function->params, [this](TypeId param) { return contains_type_param(param); });
+    return false;
+  }
+
+  /**
+   * Fills in one class's type parameters throughout a type. For example, replacing T with Number turns List of T into List of Number.
+   * Parameters from other classes, or without a corresponding argument, are left alone. New types are added to this arena as needed.
+   * @param id Type to fill in; an invalid ID is returned unchanged
+   * @param host Name of the class whose parameters should be replaced
+   * @param args Arguments in the same order as the class's type parameters
+   * @return The filled-in type's ID
+   */
+  TypeId substitute_type_params(TypeId id, const std::string& host, const std::vector<TypeId>& args) {
+    const TypeArena* arena {this};
+    auto intern = [this](SemanticType&& type) { return add(std::move(type)); };
+    return substitute_(arena, id, host, args, intern);
+  }
+
+  /**
    * Checks whether one type is a supertype of another, and finds the distance between them.
    * @param test Class that may be a subtype
    * @param possible_supertype Class that may be its supertype
    * @return @c std::nullopt if @p possible_supertype isn't a supertype of @p test, otherwise an int, the distance in the type hierarchy between the two
    */
   [[nodiscard]] std::optional<int> is_supertype(TypeId test, TypeId possible_supertype) const {
-    if (!test || !possible_supertype) return std::nullopt;
-    if (test == possible_supertype) return 0;
-    for (const TypeId super : definitions_[test.value].supertypes)
-      // A little recursion never hurt anyone. I'm dreading how slow this may end up being, though. Well, no. Multiple inheritance won't be too common.
-      if (const auto l {is_supertype(super, possible_supertype)}) return 1 + *l;
+    using Pair = std::pair<TypeId, TypeId>;
+    std::vector<Pair> active {};
+    std::unique_ptr<TypeArena> scratch {};
+    auto arena {this};
 
-    return std::nullopt;
+    const auto intern = [&](SemanticType&& replacement) -> TypeId {
+      // The filled-in type might be new. Make an arena copy only when needed and add the new type there, so this query doesn't change the original arena.
+      // Consider: it makes a copy even if the type is already in the arena.
+      if (!scratch) {
+        scratch               = std::make_unique<TypeArena>();
+        scratch->types_       = types_;
+        scratch->definitions_ = definitions_;
+        for (std::uint32_t i {0}; i < scratch->types_.size(); ++i) scratch->interned_.insert(TypeId {i});
+        arena = scratch.get();
+      }
+
+      return scratch->add(std::move(replacement));
+    };
+
+    // The main logic of supertype checking is all handled in here; what is_supertype() was formerly is now contained in this lambda.
+    // Self is this function (for recursion).
+    const auto check = [this, &arena, &active, &intern](auto&& self, TypeId from, TypeId target) -> std::optional<int> {
+      if (!from || !target) return std::nullopt;
+      if (from == target) return 0;
+      const Pair pair {from, target};
+      // Checking optionals or type arguments can lead to recursive cycles, but this prevents that.
+      if (std::ranges::contains(active, pair)) return std::nullopt;
+      active.emplace_back(pair);
+
+      std::optional<int> best {};
+      struct Entry {
+        TypeId id {};
+        int distance {};
+        std::vector<TypeId> bases {};
+      };
+
+      std::vector<Entry> queue {{from, 0, {}}};
+      std::unordered_set<TypeId> visited {};
+      const SemanticType target_type {arena->at_(target)};
+
+      // Visit parents breadth-first to keep the smallest distance. This handles rules other than basic supertypes:
+      // - Optionals (Number -> Number?)
+      // - Applied types with variance (List of Number -> Sequence of Number)
+      // - Bottom type (Nothing) to any other type
+      for (std::size_t i {0}; i < queue.size(); ++i) {
+        auto [candidate, distance, bases] {queue[i]};
+        if (!candidate || !visited.insert(candidate).second) continue;
+        if (best && distance >= best.value()) continue;
+        const SemanticType type {arena->at_(candidate)};
+        // Helper function to keep track of the shortest path.
+        const auto consider = [&](int extra) {
+          const int total {distance + extra};
+          if (!best || total < best.value()) best = total;
+        };
+        if (candidate == target) consider(0);
+
+        // The bottom type (Nothing) is a subtype of anything.
+        if (bottom_type_ == candidate) consider(1);
+
+        // Compare the types inside the optionals. If only the target is optional, compare against what's inside it as a shortcut of sorts.
+        if (const auto* target_optional {std::get_if<Optional>(&target_type)}) {
+          if (const auto* optional {std::get_if<Optional>(&type)}) {
+            if (const auto result {self(self, optional->inner, target_optional->inner)}) consider(*result);
+          } else if (const auto result {self(self, candidate, target_optional->inner)}) consider(*result + 1);
+        }
+
+        if (const auto* applied {std::get_if<Applied>(&type)}) {
+          if (const auto* target_applied {std::get_if<Applied>(&target_type)}; target_applied && applied->base == target_applied->base) {
+            // Variance checking.
+            const auto base {std::get<Named>(arena->at_(applied->base))};
+            bool is_match {applied->args.size() == target_applied->args.size()};
+            for (std::size_t j {0}; is_match && j < applied->args.size(); ++j) {
+              if (base.variance == Variance::INVARIANT) is_match = applied->args[j] == target_applied->args[j];
+              else if (base.variance == Variance::COVARIANT) is_match = self(self, applied->args[j], target_applied->args[j]).has_value();
+              else is_match                                           = self(self, target_applied->args[j], applied->args[j]).has_value();
+            }
+            if (is_match) consider(1);
+          }
+
+          // Applied types match their plain base, which is really just for each-statements—checking if the iterator is a Sequence.
+          if (applied->base == target) consider(0);
+          // And avoid following bases more than once.
+          if (!std::ranges::contains(bases, applied->base)) {
+            bases.emplace_back(applied->base);
+            const auto parents {arena->definitions_[applied->base.value].supertypes};
+            const auto host {std::get<Named>(arena->at_(applied->base)).name};
+            for (TypeId super : parents) {
+              if (!super) continue;
+              super = substitute_(arena, super, host, applied->args, intern);
+              queue.push_back({super, distance + 1, bases});
+            }
+          }
+        }
+
+        // All special rules have been handled. The last step is to check the definition table to see if it has a basic supertype connection.
+        const auto parents {arena->definitions_[candidate.value].supertypes};
+        for (const TypeId super : parents)
+          if (super && !arena->contains_type_param(super)) queue.push_back({super, distance + 1, bases});
+      }
+
+      active.pop_back();
+      return best;
+    };
+
+    return check(check, test, possible_supertype);
   }
 
   void define_constructor(TypeId id, std::vector<TypeId>&& params) {
@@ -508,7 +672,7 @@ export class TypeArena {
   [[nodiscard]] std::string to_string(TypeId id) const {
     if (!id) return "<invalid type>";
     return std::visit(
-      [*this]<typename T>(const T& t) -> std::string {
+      [this]<typename T>(const T& t) -> std::string {
         using A = std::decay_t<T>;
         if constexpr (std::is_same_v<A, Named>) return t.name;
         else if constexpr (std::is_same_v<A, TypeParam>) return t.host_name + "@" + std::to_string(t.index);
@@ -536,7 +700,6 @@ export class TypeArena {
           }
           return result;
         } else static_assert(false, "as_string visitor isn't exhaustive!");
-        return "";
       }, at_(id)
     );
   }

@@ -24,7 +24,7 @@ export namespace Statements {
   class Class;
   class Namespace;
   class Import;
-  class Typealias;
+  class TypeAlias;
   class If;
   class While;
   class Each;
@@ -77,7 +77,7 @@ export class StmtVisitorVoid {
   virtual void visit_class_stmt(const Statements::Class& stmt) = 0;
   virtual void visit_namespace_stmt(const Statements::Namespace& stmt) = 0;
   virtual void visit_import_stmt(const Statements::Import& stmt) = 0;
-  virtual void visit_typealias_stmt(const Statements::Typealias& stmt) = 0;
+  virtual void visit_typealias_stmt(const Statements::TypeAlias& stmt) = 0;
   virtual void visit_if_stmt(const Statements::If& stmt) = 0;
   virtual void visit_while_stmt(const Statements::While& stmt) = 0;
   virtual void visit_each_stmt(const Statements::Each& stmt) = 0;
@@ -134,7 +134,7 @@ export class StmtVisitorAny {
   virtual std::any visit_class_stmt_any(const Statements::Class& stmt) = 0;
   virtual std::any visit_namespace_stmt_any(const Statements::Namespace& stmt) = 0;
   virtual std::any visit_import_stmt_any(const Statements::Import& stmt) = 0;
-  virtual std::any visit_typealias_stmt_any(const Statements::Typealias& stmt) = 0;
+  virtual std::any visit_typealias_stmt_any(const Statements::TypeAlias& stmt) = 0;
   virtual std::any visit_if_stmt_any(const Statements::If& stmt) = 0;
   virtual std::any visit_while_stmt_any(const Statements::While& stmt) = 0;
   virtual std::any visit_each_stmt_any(const Statements::Each& stmt) = 0;
@@ -192,7 +192,7 @@ class StmtVisitor : public StmtVisitorAny {
   virtual R visit_class_stmt(const Statements::Class& stmt) = 0;
   virtual R visit_namespace_stmt(const Statements::Namespace& stmt) = 0;
   virtual R visit_import_stmt(const Statements::Import& stmt) = 0;
-  virtual R visit_typealias_stmt(const Statements::Typealias& stmt) = 0;
+  virtual R visit_typealias_stmt(const Statements::TypeAlias& stmt) = 0;
   virtual R visit_if_stmt(const Statements::If& stmt) = 0;
   virtual R visit_while_stmt(const Statements::While& stmt) = 0;
   virtual R visit_each_stmt(const Statements::Each& stmt) = 0;
@@ -239,7 +239,7 @@ class StmtVisitor : public StmtVisitorAny {
     return visit_import_stmt(stmt);
   }
 
-  std::any visit_typealias_stmt_any(const Statements::Typealias& stmt) final {
+  std::any visit_typealias_stmt_any(const Statements::TypeAlias& stmt) final {
     return visit_typealias_stmt(stmt);
   }
 
@@ -554,7 +554,7 @@ export class Statements::Method : public Stmt {
 
 export class Statements::Class : public Stmt {
   public:
-  Class(const Token* identifier, std::vector<Token*> type_params, std::vector<Param> constructor_params, std::vector<SupertypeConstruction> supertypes, std::vector<StmtNode> namespace_items, StmtNode initializer, std::vector<StmtNode> declarations) : identifier {identifier}, type_params {std::move(type_params)}, constructor_params {std::move(constructor_params)}, supertypes {std::move(supertypes)}, namespace_items {std::move(namespace_items)}, initializer {std::move(initializer)}, declarations {std::move(declarations)} {}
+  Class(const Token* identifier, std::vector<Token*> type_params, std::vector<Param> constructor_params, std::vector<StmtNode> preamble, std::vector<SupertypeConstruction> supertypes, std::vector<StmtNode> namespace_items, StmtNode initializer, std::vector<StmtNode> declarations) : identifier {identifier}, type_params {std::move(type_params)}, constructor_params {std::move(constructor_params)}, preamble {std::move(preamble)}, supertypes {std::move(supertypes)}, namespace_items {std::move(namespace_items)}, initializer {std::move(initializer)}, declarations {std::move(declarations)} {}
 
   std::any accept(StmtVisitorAny& visitor) override {
     return visitor.visit_class_stmt_any(*this);
@@ -567,6 +567,7 @@ export class Statements::Class : public Stmt {
   const Token* identifier {};
   const std::vector<Token*> type_params {};
   const std::vector<Param> constructor_params {};
+  const std::vector<StmtNode> preamble {};
   const std::vector<SupertypeConstruction> supertypes {};
   const std::vector<StmtNode> namespace_items {};
   const StmtNode initializer {};
@@ -606,9 +607,9 @@ export class Statements::Import : public Stmt {
   const bool import_all {};
 };
 
-export class Statements::Typealias : public Stmt {
+export class Statements::TypeAlias : public Stmt {
   public:
-  Typealias(const Token* identifier, SyntacticTypePtr type) : identifier {identifier}, type {std::move(type)} {}
+  TypeAlias(const Token* identifier, SyntacticTypePtr type) : identifier {identifier}, type {std::move(type)} {}
 
   std::any accept(StmtVisitorAny& visitor) override {
     return visitor.visit_typealias_stmt_any(*this);

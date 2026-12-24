@@ -30,8 +30,6 @@ export namespace Core {
     "  fun test() = \"...\"\n"
     "\n"
     "class Map of A\n"
-    "  is Sequence of A\n"
-    "\n"
     "  fun test() = \"...\"\n"
     "\n"
     "class String\n"

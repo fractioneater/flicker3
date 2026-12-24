@@ -367,6 +367,7 @@ export class Parser {
     expect(TOKEN_INDENT, "Expecting indentation to increase when class block begins");
     match_line(); // CONSIDER: Is this necessary?
 
+    std::vector<StmtNode> preamble {};
     std::vector<SupertypeConstruction> supertypes {};
     bool seen_non_supertype {false};
     std::vector<StmtNode> namespace_items {};
@@ -379,7 +380,8 @@ export class Parser {
         case TOKEN_IS: {
           advance();
           const Token* where {current_};
-          if (seen_non_supertype) report_error("Supertypes must be declared above any other class member", previous_);
+          if (seen_non_supertype)
+            report_error("Supertypes must come before class members—except for aliases and imports forming a preamble", previous_);
           const SyntacticTypePtr type {standard_type("a supertype for this class", true)};
           std::vector<ExprNode> args {};
           if (match(TOKEN_LEFT_PAREN)) {
@@ -411,8 +413,11 @@ export class Parser {
           break;
         case TOKEN_USING:
           advance();
-          // This may be the one thing that can go above supertypes. TODO: Put more thought into it.
-          declarations.emplace_back(using_declaration());
+          if (supertypes.empty() && !seen_non_supertype) preamble.emplace_back(using_declaration());
+          else {
+            seen_non_supertype = true;
+            declarations.emplace_back(using_declaration());
+          }
           break;
         case TOKEN_NAMESPACE:
           advance();
@@ -446,7 +451,7 @@ export class Parser {
     }
     advance(); // Match the dedent we've already checked for.
 
-    return std::make_shared<Statements::Class>(name, type_params, constructor_params, supertypes, namespace_items, initializer, declarations);
+    return std::make_shared<Statements::Class>(name, type_params, constructor_params, preamble, supertypes, namespace_items, initializer, declarations);
   }
 
   StmtNode namespace_declaration() {
@@ -480,7 +485,7 @@ export class Parser {
     // 'using' for type alias.
     const Token* name {expect(TOKEN_IDENTIFIER, "Expecting either a type alias name or a path for an import file")};
     expect(TOKEN_EQ, "Expecting '=' and a type to create an alias; use a string for an import path");
-    return std::make_shared<Statements::Typealias>(name, broad_type());
+    return std::make_shared<Statements::TypeAlias>(name, broad_type());
   }
 
   StmtNode method() {

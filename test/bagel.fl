@@ -1,7 +1,16 @@
-var f: Number? = 3
-var g: Number?
-var h: Any = 3
-var i: Any? = 3
+var test1: Number? = 3
+var test2: Number?
+var test3: Any = 3
+var test4: Any? = 3
 
 each t in "abcd"
   print t
+
+class Parent of A B (var whoKnows: Number)
+  var whatever = 0
+
+class Child of A
+  using AliasExample = List of A
+  is Parent of AliasExample String (8)
+
+  var g: AliasExample?

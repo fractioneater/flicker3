@@ -1,1 +1,8 @@
-val x = 4
+class Parent of T
+  init do pass
+
+class Child of T
+  is Parent of T
+
+class Example of T (val child: Child of T)
+  val parent: Parent of T = child
