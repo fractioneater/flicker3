@@ -584,3 +584,29 @@ Sort of.
 
 I've fixed how paths are parsed. Now, when a module is imported, its path is relative to the Flicker file it was imported from, not the terminal's CWD. It
 should now be possible to get the same outcome no matter the working directory.
+
+## December 24, 2026
+
+I was wrong when I said the analyzer function `ensure_matching_args()` was going to do a lot of work. It's nothing compared to the complexity of 
+`is_supertype()` in the type arena. And I'm pleased to announce that `is_supertype()` is... almost completely satisfactory.
+
+It creates a new copy of the entire arena sometimes, but other than that, supertype checking is very solid. It uses a combination of recursion and BFS to find 
+the shortest supertype distance. It handles more than just the `supertypes` property of the type definition, though. These special rules are now taken care of:
+
+- Bottom type (`Nothing`) is a subtype of everything
+- Optionals are supertypes of their non-optional class
+- Applied types depend on variance
+- In many cases substitutions need to be made for type parameters
+
+But it works, and has tests, and now the supertypes array of `Nothing` doesn't get packed full.
+
+In order to use `using` statements for type aliases that'll come in handy for a supertype initialization (something like the code block below), classes can now 
+have a "preamble." It's just a fancy word for `using`-statements above supertypes.
+
+```
+class Example of A
+  using Alias = Pair of String A
+  is List of Alias
+```
+
+Next up will be variance syntax and parsing.

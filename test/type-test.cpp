@@ -10,8 +10,8 @@ import std;
 
 TEST(TypeArenaSubstitution, ReplacesOnlyMatchingParametersInNestedTypes) {
   TypeArena arena;
-  const auto number {arena.new_named("Number", 0)};
-  const auto list {arena.new_named("List", 1)};
+  const auto number {arena.new_named("Number")};
+  const auto list {arena.new_named("List")};
   const auto param {arena.add(TypeParam {0, "Parent"})};
   const auto other {arena.add(TypeParam {0, "Child"})};
   const auto missing {arena.add(TypeParam {1, "Parent"})};
@@ -56,11 +56,11 @@ TEST(TypeArenaSubstitution, SuccessTest) {
 
 TEST(TypeArenaSupertype, ShortestPathAndInvalidTypes) {
   TypeArena arena;
-  const auto leaf {arena.new_named("Leaf", 0)};
-  const auto long_path {arena.new_named("Long", 0)};
-  const auto middle {arena.new_named("Middle", 0)};
-  const auto root {arena.new_named("Root", 0)};
-  const auto unrelated {arena.new_named("Unrelated", 0)};
+  const auto leaf {arena.new_named("Leaf")};
+  const auto long_path {arena.new_named("Long")};
+  const auto middle {arena.new_named("Middle")};
+  const auto root {arena.new_named("Root")};
+  const auto unrelated {arena.new_named("Unrelated")};
   arena.define_supertypes(leaf, {long_path, root});
   arena.define_supertypes(long_path, {middle});
   arena.define_supertypes(middle, {root});
@@ -76,10 +76,11 @@ TEST(TypeArenaSupertype, ShortestPathAndInvalidTypes) {
 
 TEST(TypeArenaSupertype, AppliedSupertypesPreserveArguments) {
   TypeArena arena;
-  const auto item {arena.new_named("Item", 0)};
-  const auto other {arena.new_named("Other", 0)};
-  const auto base {arena.new_named("Base", 1)};
-  const auto child {arena.new_named("Child", 0)};
+  const auto item {arena.new_named("Item")};
+  const auto other {arena.new_named("Other")};
+  const auto base {arena.new_named("Base")};
+  const auto child {arena.new_named("Child")};
+  arena.define_variances(base, {Variance::INVARIANT});
   const auto base_item {arena.add(Applied {base, {item}})};
   const auto base_other {arena.add(Applied {base, {other}})};
   arena.define_supertypes(child, {base_item});
@@ -91,11 +92,14 @@ TEST(TypeArenaSupertype, AppliedSupertypesPreserveArguments) {
 
 TEST(TypeArenaSupertype, SubstitutesGenericParents) {
   TypeArena arena;
-  const auto item {arena.new_named("Item", 0)};
-  const auto other {arena.new_named("Other", 0)};
-  const auto list {arena.new_named("List", 1)};
-  const auto parent {arena.new_named("Parent", 1)};
-  const auto child {arena.new_named("Child", 1)};
+  const auto item {arena.new_named("Item")};
+  const auto other {arena.new_named("Other")};
+  const auto list {arena.new_named("List")};
+  const auto parent {arena.new_named("Parent")};
+  const auto child {arena.new_named("Child")};
+  arena.define_variances(list, {Variance::INVARIANT});
+  arena.define_variances(parent, {Variance::INVARIANT});
+  arena.define_variances(child, {Variance::INVARIANT});
   const auto param {arena.add(TypeParam {0, "Child"})};
   const auto list_param {arena.add(Applied {list, {param}})};
   const auto parent_list_param {arena.add(Applied {parent, {list_param}})};
@@ -113,9 +117,9 @@ TEST(TypeArenaSupertype, SubstitutesGenericParents) {
 
 TEST(TypeArenaSupertype, Optionals) {
   TypeArena arena;
-  const auto animal {arena.new_named("Animal", 0)};
-  const auto dog {arena.new_named("Dog", 0)};
-  const auto rock {arena.new_named("Rock", 0)};
+  const auto animal {arena.new_named("Animal")};
+  const auto dog {arena.new_named("Dog")};
+  const auto rock {arena.new_named("Rock")};
   arena.define_supertypes(dog, {animal});
   const auto maybe_animal {arena.add(Optional {animal})};
   const auto maybe_dog {arena.add(Optional {dog})};
@@ -130,13 +134,15 @@ TEST(TypeArenaSupertype, Optionals) {
 
 TEST(TypeArenaSupertype, Variance) {
   TypeArena arena;
-  const auto animal {arena.new_named("Animal", 0)};
-  const auto dog {arena.new_named("Dog", 0)};
+  const auto animal {arena.new_named("Animal")};
+  const auto dog {arena.new_named("Dog")};
   arena.define_supertypes(dog, {animal});
-  using V = decltype(Named {}.variance);
-  const auto invariant {arena.add(Named {"Invariant", 1, V::INVARIANT})};
-  const auto covariant {arena.add(Named {"Covariant", 1, V::COVARIANT})};
-  const auto contravariant {arena.add(Named {"Contravariant", 1, V::CONTRAVARIANT})};
+  const auto invariant {arena.add(Named {"Invariant"})};
+  const auto covariant {arena.add(Named {"Covariant"})};
+  const auto contravariant {arena.add(Named {"Contravariant"})};
+  arena.define_variances(invariant, {Variance::INVARIANT});
+  arena.define_variances(covariant, {Variance::COVARIANT});
+  arena.define_variances(contravariant, {Variance::CONTRAVARIANT});
   const auto inv_dog {arena.add(Applied {invariant, {dog}})};
   const auto inv_animal {arena.add(Applied {invariant, {animal}})};
   const auto cov_dog {arena.add(Applied {covariant, {dog}})};
@@ -152,12 +158,32 @@ TEST(TypeArenaSupertype, Variance) {
   EXPECT_FALSE(arena.is_supertype(contra_dog, contra_animal));
 }
 
+TEST(TypeArenaSupertype, PerParameterVariance) {
+  TypeArena arena;
+  const auto animal {arena.new_named("Animal")};
+  const auto dog {arena.new_named("Dog")};
+  arena.define_supertypes(dog, {animal});
+  const auto mixed {arena.new_named("Mixed")};
+  arena.define_variances(mixed, {Variance::COVARIANT, Variance::CONTRAVARIANT, Variance::INVARIANT});
+  const auto from {arena.add(Applied {mixed, {dog, animal, dog}})};
+  const auto compatible {arena.add(Applied {mixed, {animal, dog, dog}})};
+  const auto wrong_covariant {arena.add(Applied {mixed, {dog, dog, dog}})};
+  const auto wrong_contravariant {arena.add(Applied {mixed, {animal, animal, dog}})};
+  const auto wrong_invariant {arena.add(Applied {mixed, {animal, dog, animal}})};
+
+  EXPECT_TRUE(arena.is_supertype(from, compatible));
+  EXPECT_FALSE(arena.is_supertype(compatible, from));
+  EXPECT_FALSE(arena.is_supertype(compatible, wrong_covariant));
+  EXPECT_FALSE(arena.is_supertype(compatible, wrong_contravariant));
+  EXPECT_FALSE(arena.is_supertype(from, wrong_invariant));
+}
+
 TEST(TypeArenaSupertype, CyclesTerminateAndFindReachableTypes) {
   TypeArena arena;
-  const auto a {arena.new_named("A", 0)};
-  const auto b {arena.new_named("B", 0)};
-  const auto reachable {arena.new_named("Reachable", 0)};
-  const auto missing {arena.new_named("Missing", 0)};
+  const auto a {arena.new_named("A")};
+  const auto b {arena.new_named("B")};
+  const auto reachable {arena.new_named("Reachable")};
+  const auto missing {arena.new_named("Missing")};
   arena.define_supertypes(a, {b});
   arena.define_supertypes(b, {a, reachable});
 

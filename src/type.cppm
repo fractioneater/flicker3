@@ -153,16 +153,9 @@ export struct TypeId {
   constexpr explicit operator bool() const { return value != INVALID; }
 };
 
-enum class Variance { INVARIANT, CONTRAVARIANT, COVARIANT };
-
 export struct Named {
   // For hashing and error messages.
   std::string name {};
-  // In case this is a template type.
-  int arity {0};
-  Variance variance {Variance::INVARIANT};
-  // Params stored here.
-  std::vector<TypeId> constructor {};
   bool operator==(const Named& other) const = default;
 };
 
@@ -237,7 +230,6 @@ namespace {
     std::size_t seed {0};
     hash_combine(seed, 1u);
     hash_combine(seed, t.name);
-    hash_combine(seed, t.arity);
     return seed;
   }
 
@@ -363,10 +355,14 @@ export struct SymbolTable : Searchable {
 
 export using Namespace = std::shared_ptr<SymbolTable>;
 
+export enum class Variance { INVARIANT, CONTRAVARIANT, COVARIANT };
+
 namespace {
   struct TypeDefinition {
     SymbolTable symbols {};
+    std::vector<TypeId> constructor {};
     std::vector<TypeId> supertypes {};
+    std::vector<Variance> variances {};
   };
 }
 
@@ -425,8 +421,8 @@ export class TypeArena {
     bottom_type_ = bottom;
   }
 
-  TypeId new_named(std::string&& name, int arity) {
-    return add(Named {std::move(name), arity});
+  TypeId new_named(std::string&& name) {
+    return add(Named {std::move(name)});
   }
 
   /**
@@ -619,11 +615,12 @@ export class TypeArena {
           if (const auto* target_applied {std::get_if<Applied>(&target_type)}; target_applied && applied->base == target_applied->base) {
             // Variance checking.
             const auto base {std::get<Named>(arena->at_(applied->base))};
+            const auto variance_list {definitions_[applied->base.value].variances};
             bool is_match {applied->args.size() == target_applied->args.size()};
             for (std::size_t j {0}; is_match && j < applied->args.size(); ++j) {
-              if (base.variance == Variance::INVARIANT) is_match = applied->args[j] == target_applied->args[j];
-              else if (base.variance == Variance::COVARIANT) is_match = self(self, applied->args[j], target_applied->args[j]).has_value();
-              else is_match                                           = self(self, target_applied->args[j], applied->args[j]).has_value();
+              if (variance_list[j] == Variance::INVARIANT) is_match = applied->args[j] == target_applied->args[j];
+              else if (variance_list[j] == Variance::COVARIANT) is_match = self(self, applied->args[j], target_applied->args[j]).has_value();
+              else is_match                                              = self(self, target_applied->args[j], applied->args[j]).has_value();
             }
             if (is_match) consider(1);
           }
@@ -656,10 +653,25 @@ export class TypeArena {
     return check(check, test, possible_supertype);
   }
 
-  void define_constructor(TypeId id, std::vector<TypeId>&& params) {
+  int get_type_param_arity(TypeId id) const {
+    if (!id) throw std::runtime_error("get_type_param_arity() called on invalid type");
+    return static_cast<int>(definitions_[id.value].variances.size());
+  }
+
+  void define_variances(TypeId id, std::vector<Variance> variances) {
+    if (!id) throw std::runtime_error("define_variances() called on invalid type");
+    definitions_[id.value].variances = std::move(variances);
+  }
+
+  void define_constructor(TypeId id, std::vector<TypeId> params) {
     if (!id) throw std::runtime_error("define_constructor() called on invalid type");
-    Named& type {std::get<Named>(types_[id.value])};
-    type.constructor = std::move(params);
+    definitions_[id.value].constructor = std::move(params);
+  }
+
+  // Mutable constructor.
+  std::vector<TypeId>& get_constructor(TypeId id) {
+    if (!id) throw std::runtime_error("get_constructor() called on invalid type");
+    return definitions_[id.value].constructor;
   }
 
   void add_members(TypeId id, std::unordered_map<std::string, ObjectSymbol>&& objects, std::unordered_map<std::string, TypeId>&& types) {

@@ -264,9 +264,9 @@ export class ModuleLoader : public AnalyzerHost {
 
   std::filesystem::path current_path_ {"./"};
 
-  TypeId define_core_class(const std::string& name, int arity) {
+  TypeId define_core_class(const std::string& name) {
     // Add to type arena.
-    const TypeId id {types_.new_named(std::string {name}, arity)};
+    const TypeId id {types_.new_named(std::string {name})};
     // Add to symbol table.
     core_->analyzer.define_core_class(name, id);
     return id;
@@ -277,15 +277,16 @@ export class ModuleLoader : public AnalyzerHost {
     core_ = std::make_unique<CoreModule>(*this);
 
     // Initialize basic types that others rely on.
+    // IMPORTANT: Anything that has type parameters requires a call to types_.define_variances() here.
     // Any is the top type. When a class is created, we need to add Any to its supertypes.
-    const TypeId any_t {define_core_class("Any", 0)};
+    const TypeId any_t {define_core_class("Any")};
     const TypeId any_opt_t {types_.add(Optional {any_t})};
     types_.define_supertypes(any_t, {any_opt_t});
     core_->types.any_t     = any_t;
     core_->types.any_opt_t = any_opt_t;
 
     // Nothing is a bottom type—a subtype of everything—so when a class is created, we need to add it to Nothing's supertypes.
-    const TypeId nothing_t {define_core_class("Nothing", 0)};
+    const TypeId nothing_t {define_core_class("Nothing")};
     const TypeId nothing_opt_t {types_.add(Optional {nothing_t})};
     types_.define_supertypes(nothing_t, {nothing_opt_t});
     core_->types.nothing_t     = nothing_t;

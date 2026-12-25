@@ -494,6 +494,9 @@ export class Parser {
     else report_error("Expecting a method name", current_);
     const Token* identifier {previous_};
 
+    if (check(TOKEN_OF) || check(TOKEN_FOR))
+      report_error("Type params are not allowed in methods", current_, Diagnostic::ERROR);
+
     const std::vector params {param_list()};
 
     const auto return_type {match(TOKEN_RIGHT_ARROW) ? broad_type() : nullptr};

@@ -497,18 +497,22 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
   void visit_class_stmt(const Statements::Class& stmt) override {
     // Create the class type, but we won't define it in the scope yet.
-    const TypeId id {ARENA.new_named(std::string {stmt.identifier->src_string}, static_cast<int>(stmt.type_params.size()))};
+    const TypeId id {ARENA.new_named(std::string {stmt.identifier->src_string})};
 
     const std::size_t class_containing_scope {LAST_SCOPE};
     begin_scope();
     const std::size_t class_scope {LAST_SCOPE};
 
     // Define type params.
-    for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter)
+    std::vector<Variance> variances {};
+    for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter) {
       add_type_safe(
         *param_iter,
         ARENA.add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
       );
+      variances.emplace_back(Variance::INVARIANT); // TODO.
+    }
+    ARENA.define_variances(id, std::move(variances));
 
     std::vector<TypeId> params {};
     std::vector<std::pair<const Token*, ObjectSymbol>> ctor_only_params {};
@@ -543,20 +547,24 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
 
         int actual_type_param_count {0};
         std::vector<TypeId> type_args {};
-        const SemanticType* arena_type {&ARENA.at(semantic_t)};
-        if (std::holds_alternative<Applied>(*arena_type)) {
-          const auto& [base, args_] {std::get<Applied>(*arena_type)};
-          type_args               = args_;
-          actual_type_param_count = static_cast<int>(args_.size());
-          arena_type              = &ARENA.at(base);
+        TypeId arena_id {semantic_t};
+        if (const Applied* applied {std::get_if<Applied>(&ARENA.at(arena_id))}) {
+          type_args               = applied->args;
+          actual_type_param_count = static_cast<int>(applied->args.size());
+          arena_id                = applied->base;
         }
 
-        if (!std::holds_alternative<Named>(*arena_type)) {
+        if (!arena_id) continue; // Error already reported.
+        const auto& arena_type {ARENA.at(arena_id)};
+        if (!std::holds_alternative<Named>(arena_type)) {
           report_error("Supertype must be a class (a named type)", where);
           continue;
         }
 
-        auto [super_name, expected_type_param_count, v, constructor] {std::get<Named>(*arena_type)};
+        // Make a copy of these because references can be invalidated.
+        const std::string super_name {std::get<Named>(arena_type).name};
+        auto constructor {ARENA.get_constructor(arena_id)};
+        const int expected_type_param_count {ARENA.get_type_param_arity(arena_id)};
         // Possible error #1: mismatch in type parameters.
         if (actual_type_param_count != expected_type_param_count) {
           // All this for helpful error messages.
@@ -580,7 +588,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         }
         // Possible error #2: mismatch in constructor parameters.
         for (auto& param : constructor) param = ARENA.substitute_type_params(param, super_name, type_args);
-        // Temporary function is constructed but the return value (semantic_t) is ignored—it would be passed back from check_parameter_lists_match
+        // Temporary function is constructed but the return value (semantic_t) is ignored—it would be passed back from ensure_matching_args.
         std::vector valid_signatures {Function {constructor, semantic_t}};
         ensure_matching_args("Superclass constructor", valid_signatures, arg_types, where);
 
