@@ -610,3 +610,12 @@ class Example of A
 ```
 
 Next up will be variance syntax and parsing.
+
+## December 25, 2026
+
+Just a little change for Christmas day: variance parsing. I've gone the simple route and copied Scala, even though their syntax is not the most intuitive.
+
+```
+class Example of +A B -C
+  ...
+```

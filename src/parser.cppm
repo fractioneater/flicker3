@@ -331,13 +331,19 @@ export class Parser {
     const Token* name {expect(TOKEN_IDENTIFIER, "Expecting a class name")};
 
     // Type parameters
-    std::vector<Token*> type_params {};
+    std::vector<std::pair<Variance, Token*>> type_params {};
     if (match_generic()) {
-      if (!check(TOKEN_IDENTIFIER)) report_error("Expecting a type parameter", current_);
-      while (match(TOKEN_IDENTIFIER))
-        type_params.emplace_back(previous_);
+      if (!check(TOKEN_IDENTIFIER) && !check(TOKEN_PLUS) && !check(TOKEN_MINUS)) report_error("Expecting a type parameter", current_);
+      while (true) {
+        auto variance {Variance::INVARIANT};
+        if (match(TOKEN_PLUS)) variance = Variance::COVARIANT;
+        else if (match(TOKEN_MINUS)) variance = Variance::CONTRAVARIANT;
+        else if (!check(TOKEN_IDENTIFIER)) break;
+        expect(TOKEN_IDENTIFIER, "Expecting type parameter name");
+        type_params.emplace_back(variance, previous_);
+      }
       if (type_params.size() > MAX_TYPE_PARAMETERS)
-        report_error(std::format("Maximum number of type parameters is {}", MAX_TYPE_PARAMETERS), type_params[MAX_TYPE_PARAMETERS]);
+        report_error(std::format("Maximum number of type parameters is {}", MAX_TYPE_PARAMETERS), type_params[MAX_TYPE_PARAMETERS].second);
     }
 
     // Primary constructor parameters (optional)

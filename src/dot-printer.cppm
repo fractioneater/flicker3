@@ -81,7 +81,7 @@ class DotTreeWalker {
 
     void visit_import_stmt(const Statements::Import& stmt) override {}
 
-    void visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
+    void visit_type_alias_stmt(const Statements::TypeAlias& stmt) override {
       owner_.walk(stmt.type, owner_.current_parent_id_);
     }
 
@@ -313,7 +313,7 @@ class DotTreeWalker {
         blah += " for";
         for (const auto& param : stmt.type_params) {
           blah += " ";
-          blah += param->src_string;
+          blah += param.second->src_string;
         }
       }
       // Superclasses.
@@ -341,8 +341,8 @@ class DotTreeWalker {
       return blah;
     }
 
-    std::string visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
-      std::string blah {"typealias "};
+    std::string visit_type_alias_stmt(const Statements::TypeAlias& stmt) override {
+      std::string blah {"type alias "};
       blah += stmt.identifier->src_string;
       blah += " = ...";
       return blah;

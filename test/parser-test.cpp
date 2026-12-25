@@ -1,8 +1,9 @@
 #include <gtest/gtest.h>
 
+import ast;
 import lexer;
 import parser;
-import ast;
+import type;
 import vm;
 
 import std;
@@ -91,6 +92,21 @@ TEST(ParseErrors, UsingBetweenSupertypes) {
   Parser parser {lexer};
   parser.parse();
   EXPECT_TRUE(parser.encountered_halt());
+}
+
+TEST(GeneralParsing, Variance) {
+  const std::string src {"class Example of -A +B C -D\n  init do pass\n"};
+  Lexer lexer {src};
+  Parser parser {lexer};
+  const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
+  ASSERT_TRUE(parser.get_diagnostics().empty());
+  const auto cls {std::dynamic_pointer_cast<Statements::Class>(program->items[0])};
+  ASSERT_TRUE(cls);
+  ASSERT_EQ(cls->type_params.size(), 4);
+  EXPECT_EQ(cls->type_params[0].first, Variance::CONTRAVARIANT);
+  EXPECT_EQ(cls->type_params[1].first, Variance::COVARIANT);
+  EXPECT_EQ(cls->type_params[2].first, Variance::INVARIANT);
+  EXPECT_EQ(cls->type_params[3].first, Variance::CONTRAVARIANT);
 }
 
 // Error recovery!

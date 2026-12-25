@@ -507,10 +507,10 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     std::vector<Variance> variances {};
     for (auto param_iter {std::begin(stmt.type_params)}; param_iter != std::end(stmt.type_params); ++param_iter) {
       add_type_safe(
-        *param_iter,
+        param_iter->second,
         ARENA.add(TypeParam {static_cast<int>(param_iter - std::begin(stmt.type_params)), std::string {stmt.identifier->src_string}})
       );
-      variances.emplace_back(Variance::INVARIANT); // TODO.
+      variances.emplace_back(param_iter->first);
     }
     ARENA.define_variances(id, std::move(variances));
 
@@ -698,7 +698,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     }
   }
 
-  void visit_typealias_stmt(const Statements::TypeAlias& stmt) override {
+  void visit_type_alias_stmt(const Statements::TypeAlias& stmt) override {
     add_type_safe(stmt.identifier, resolve_syntactic_type(stmt.type));
   }
 
