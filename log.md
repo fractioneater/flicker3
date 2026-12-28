@@ -587,10 +587,10 @@ should now be possible to get the same outcome no matter the working directory.
 
 ## December 24, 2026
 
-I was wrong when I said the analyzer function `ensure_matching_args()` was going to do a lot of work. It's nothing compared to the complexity of 
+I was wrong when I said the analyzer function `ensure_matching_args()` was going to do a lot of work. It's nothing compared to the complexity of
 `is_supertype()` in the type arena. And I'm pleased to announce that `is_supertype()` is... almost completely satisfactory.
 
-It creates a new copy of the entire arena sometimes, but other than that, supertype checking is very solid. It uses a combination of recursion and BFS to find 
+It creates a new copy of the entire arena sometimes, but other than that, supertype checking is very solid. It uses a combination of recursion and BFS to find
 the shortest supertype distance. It handles more than just the `supertypes` property of the type definition, though. These special rules are now taken care of:
 
 - Bottom type (`Nothing`) is a subtype of everything
@@ -600,7 +600,7 @@ the shortest supertype distance. It handles more than just the `supertypes` prop
 
 But it works, and has tests, and now the supertypes array of `Nothing` doesn't get packed full.
 
-In order to use `using` statements for type aliases that'll come in handy for a supertype initialization (something like the code block below), classes can now 
+In order to use `using` statements for type aliases that'll come in handy for a supertype initialization (something like the code block below), classes can now
 have a "preamble." It's just a fancy word for `using`-statements above supertypes.
 
 ```
@@ -619,3 +619,29 @@ Just a little change for Christmas day: variance parsing. I've gone the simple r
 class Example of +A B -C
   ...
 ```
+
+## December 27, 2026
+
+I'm trying to get this project done in vertical slices instead of horizontal ones. I've been doing a bad job of that—first I made the lexer perfect, then I
+made the parser good enough, then I made the analyzer somewhat functional.
+
+It's time to start doing that. I'm going to work on the bytecode and VM to run it. Turning the AST into bytecode should be somewhat similar to Flicker 2 even
+though it's in a completely different form (an AST). The VM should be similar as well.
+
+I'd like to get into register-based VMs, but that's uncharted territory, and I can't chase after everything unknown and interesting. So I'll stick with a stack.
+
+The OpCode set is still very small:
+
+```cpp
+export enum OpCode {
+  OP_CONSTANT, OP_NIL, OP_TRUE, OP_FALSE,
+  OP_POP, OP_DUP,
+  OP_JUMP, OP_JUMP_FALSY, OP_JUMP_TRUTHY, // And these aren't even used.
+  OP_ADD_DOUBLE, OP_SUB_DOUBLE, OP_MULT_DOUBLE, OP_DIV_DOUBLE, // Neither are these, though they're implemented.
+  OP_PRINT,
+};
+```
+
+There are really only three things that work right now: `print true`, `print false`, and `print nil`. It should feel satisfying that those make it past the
+entire compilation and runtime process, but it doesn't. What's really satisfying is the fact that as I type, snow is covering the ground for the first time this
+winter.

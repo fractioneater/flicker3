@@ -7,7 +7,6 @@
 export module opcode;
 
 export enum OpCode {
-  // TODO: Register or stack?
   OP_CONSTANT, OP_NIL, OP_TRUE, OP_FALSE,
   OP_POP, OP_DUP,
   OP_JUMP, OP_JUMP_FALSY, OP_JUMP_TRUTHY,
