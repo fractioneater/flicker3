@@ -57,26 +57,6 @@ std::string read_entire_file(const std::filesystem::path& path) {
   return std::string {std::istreambuf_iterator(in), std::istreambuf_iterator<char>()};
 }
 
-void debug_print_tokens(const std::vector<Token>& tokens, const Lexer& lexer) {
-  for (const auto& token : tokens) {
-    if (token.type == TOKEN_EOF) {
-      std::cout << "EOF: col " << lexer.offset_to_line_col(token.start_offset).second << "\n";
-      continue;
-    }
-
-    const auto [line, col] {lexer.offset_to_line_col(token.start_offset)};
-    if (token.type == TOKEN_INDENT) {
-      std::cout << "Indent\n";
-    } else if (token.type == TOKEN_DEDENT) {
-      std::cout << "Dedent\n";
-    } else if (token.type == TOKEN_LINE) {
-      std::cout << "Newline\n";
-    } else { // Other:
-      std::cout << "Token '" << token.src_string << "': type " << token.type << ", " << line << ":" << col << ", length " << token.length << "\n";
-    }
-  }
-}
-
 // Error printing --------------------------------------------------
 
 enum class CompileStage { LEXER = 0, PARSER, ANALYZER, BYTECODE_GEN, VM };
@@ -140,19 +120,20 @@ struct Module {
   bool compile(std::string_view module_name, std::string src, int debug_level = 1) {
     status = MODULE_COMPILE_ERROR;
 
-    // Initialize lexer and parser, which runs the lexer.
-    lexer  = std::make_unique<Lexer>(std::move(src));
-    parser = std::make_unique<Parser>(*lexer);
+    // LEXING
+    lexer = std::make_unique<Lexer>(std::move(src));
+    lexer->scan_all();
 
-    // LEXER ERRORS, because lexing has already happened.
     if (print_errors(*lexer, *lexer, module_name, CompileStage::LEXER)) return false;
 
     #if DEBUG_PRINT_TOKENS
     if (DEBUG_PRINT_TOKENS >= debug_level)
-      debug_print_tokens(parser->get_tokens(), *lexer);
+      lexer->print_tokens();
     #endif
 
     // PARSING
+    parser = std::make_unique<Parser>(lexer->move_tokens());
+
     const auto program {parser->parse()};
 
     if (print_errors(*parser, *lexer, module_name, CompileStage::PARSER)) return false;

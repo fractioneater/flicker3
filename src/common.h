@@ -8,9 +8,12 @@
 
 // DEBUG FLAGS ---------------------------------------------------------------------------
 
-// For the following three flags: 0 to disable, 1 to print user code, 2 to print everything (including core module).
+// For the following four flags: 0 to disable, 1 to print user code, 2 to print everything (including core module).
 // Don't compile; just print the tokens straight from the lexer.
 #define DEBUG_PRINT_TOKENS 0
+// Print the parse tree in DOT format for GraphViz.
+#define DEBUG_PRINT_DOT 0
+#define DEBUG_DOT_FILENAME "/home/fractioneater/code/git/flicker3/tree.dot"
 // Print bytecode instructions immediately after compiling.
 #define DEBUG_PRINT_CODE 2
 // Print bytecode instructions as they run.
@@ -20,10 +23,6 @@
 #define DEBUG_STRESS_GC 0
 // Log memory management and garbage collector runs.
 #define DEBUG_LOG_GC 0
-
-// Print the parse tree in DOT format for GraphViz. Uses the same 0/1/2 system as above.
-#define DEBUG_PRINT_DOT 0
-#define DEBUG_DOT_FILENAME "/home/fractioneater/code/git/flicker3/tree.dot"
 
 // OTHER FLAGS ---------------------------------------------------------------------------
 

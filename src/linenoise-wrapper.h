@@ -12,11 +12,13 @@
  * Enables multiline mode in Linenoise.
  */
 void enable_multiline();
+
 /**
  * Sets the continuation prompt for Linenoise. Used on multiline input.
  * @param prompt Prompt to display on a continuation line
  */
 void set_continuation_prompt(const char* prompt);
+
 /**
  * Reads a line with Linenoise :)
  * @param prompt Message to display before getting input
@@ -24,16 +26,19 @@ void set_continuation_prompt(const char* prompt);
  * @return False if the user asks to quit, true otherwise
  */
 bool read_line(const char* prompt, std::string& line);
+
 /**
  * Adds a line to Linenoise's history storage.
  * @param line Line to add to the history
  */
 void add_history(const std::string& line);
+
 /**
  * Loads history file into Linenoise's history.
  * @param path History file path
  * @return Not used
  */
+
 bool load_history(const char* path);
 /**
  * Saves Linenoise history to a file.

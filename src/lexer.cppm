@@ -135,11 +135,11 @@ export class Lexer {
   const std::string_view src_view_ {};
   const long src_length_ {};
 
+  std::vector<Token> tokens_ {};
+
   std::size_t start_offset_ {};               // Current token's start position — char index in src.
   std::size_t offset_ {};                     // Current position — char index in src.
   std::vector<std::size_t> line_offsets_ {0}; // Positions of the first character in each line.
-
-  TokenType prev_type_ {TOKEN_EOF}; // I feel like this may come in handy. EDIT: And when I needed to emit newlines after dedents, it did!
 
   int brace_nesting_ {}; // Because no whitespace is significant when we're inside a lambda.
 
@@ -147,7 +147,6 @@ export class Lexer {
   std::array<int, MAX_INTERPOLATION_NEST> parens_ {};
 
   bool check_indent_ {true};
-  int dedents_queued_ {};       // The number of dedents waiting to be scanned.
   std::vector<int> indents_ {}; // A list of past indentation levels, to determine how many dedents are created.
 
   std::vector<Diagnostic> diagnostics_ {};
@@ -191,27 +190,28 @@ export class Lexer {
   }
 
   /**
-   * Creates a token of a specified type, initializing it with lexer state info.
+   * Creates a token of a specified type, initializing it with lexer state info, and places it at the back of @c tokens_.
    * @param type The type of token to create
-   * @return A token with type, offset, and length data
    */
-  [[nodiscard]] Token make_token(TokenType type) {
-    prev_type_ = type;
+  void make_token(TokenType type) {
     const auto length {offset_ - start_offset_};
-    return Token {type, start_offset_, length, src_view_};
+    tokens_.emplace_back(type, start_offset_, length, src_view_);
+  }
+
+  void dedent_newline_pair() {
+    make_token(TOKEN_DEDENT);
+    make_token(TOKEN_LINE);
   }
 
   /**
-   * Creates a token of a specified type, initializing it with lexer state info and a value.
+   * Creates a token of a specified type at the back of @c tokens_, then puts a value into it.
    * Relies on @c make_token(type).
    * @param type Type of token to create
    * @param value Token's value (number, string, char)
-   * @return A token with type, offset, length, and value data
    */
-  [[nodiscard]] Token make_token(TokenType type, std::any value) {
-    Token t {make_token(type)};
-    t.value = std::move(value);
-    return t;
+  void make_token(TokenType type, std::any value) {
+    make_token(type);
+    tokens_.back().value = std::move(value);
   }
 
   /**
@@ -226,16 +226,15 @@ export class Lexer {
 
   /**
    * Scans a block comment until the closing @c -#. Allows, and tracks, nesting.
-   * @return A newline if there is one somewhere in the comment, otherwise nothing
    */
-  std::optional<Token> block_comment() {
+  void block_comment() {
     const std::size_t start_offset {offset_ - 1};
     // Keep consuming until the closing comment or EOF.
     char prev {};
     for (int nest_depth {1}; nest_depth > 0; prev = advance()) {
       if (at_eof()) {
         report_error("Block comment missing closing '-#'", start_offset);
-        return std::nullopt;
+        return;
       }
 
       if (peek() == '#') {
@@ -246,7 +245,7 @@ export class Lexer {
           advance();
           if (nest_depth++ == MAX_COMMENT_NEST) {
             report_error("Too many nested comments", offset_ - 1);
-            return std::nullopt;
+            return;
           }
         }
       }
@@ -254,67 +253,63 @@ export class Lexer {
 
     if (line_offsets_.back() > start_offset) {
       check_indent_ = true; // Because indentation is column-based, it'll be fine to check indent after the end of a block comment.
-      return make_token(TOKEN_LINE);
+      make_token(TOKEN_LINE);
     }
-    return std::nullopt;
   }
 
   /**
    * Assumes a line comment is being parsed, but will call @c block_comment() if it sees the next character is a hyphen.
    * Can scan past the end of the line if followed by another #.
-   * @return Either a newline from @c block_comment() or nothing
    */
-  std::optional<Token> line_comment() {
-    if (peek() == '-') return block_comment();
+  void line_comment() {
+    if (peek() == '-') {
+      block_comment();
+      return;
+    }
+
     if (peek() == '#') {
       // A double-hashtag comment consumes past the end of the line (to allow manual wrapping).
       while (advance() != '\n' && !at_eof()) {}
     } else {
       while (peek() != '\n' && !at_eof()) advance();
     }
-    return std::nullopt;
   }
 
   /**
    * Scans a string of alphanumeric or underscore characters (checking for a reserved word).
-   * @return An identifier or keyword token
    */
-  [[nodiscard]] Token word() {
+  void word() {
     while (Helpers::is_alphanumeric(peek())) advance();
     const std::string_view word {static_cast<std::string_view>(src_).substr(start_offset_, offset_ - start_offset_)};
-    return make_token(Helpers::word_type(word));
+    make_token(Helpers::word_type(word));
   }
 
   /**
-   * Scans backtick-enclosed identifiers.
-   * @return An identifier token with start and length values EXCLUDING the delineating backticks
+   * Scans backtick-enclosed identifiers. Makes an identifier token with start and length values EXCLUDING the delineating backticks.
    */
-  [[nodiscard]] Token backtick_identifier() {
+  void backtick_identifier() {
     while (peek() != '`' && !at_eof()) {
       if (peek() == '\n') {
         report_error("Identifier is missing closing backtick; even these can't have newlines", start_offset_);
-        return make_token(TOKEN_IDENTIFIER);
+        return;
       }
       advance();
     }
 
     if (at_eof()) {
       report_error("Identifier is missing closing backtick", start_offset_);
-      return make_token(TOKEN_IDENTIFIER);
+      return;
     }
 
     advance(); // The closing backtick.
-    auto token {make_token(TOKEN_IDENTIFIER)};
     // Only the stuff within backticks is needed.
-    token.start_offset++;
-    token.length -= 2;
+    ++start_offset_;
+    --offset_;
+    make_token(TOKEN_IDENTIFIER);
+    ++offset_;
 
-    if (token.length == 0) {
+    if (tokens_.back().length == 0)
       report_error("Empty identifier", start_offset_);
-      return make_token(TOKEN_IDENTIFIER); // Instead of returning the var 'token', let's just do this.
-    }
-
-    return token;
   }
 
   /**
@@ -398,9 +393,9 @@ export class Lexer {
    * - @c \U________ eight-digit Unicode escape
    * - @c \v vertical tab
    * - @c \x__ two-digit hex byte
-   * @return Either a @c TOKEN_STRING or a @c TOKEN_INTERPOLATION depending on the string's content
+   * Creates either a @c TOKEN_STRING or a @c TOKEN_INTERPOLATION depending on the string's content.
    */
-  [[nodiscard]] Token string() {
+  void string() {
     // An interpolation token means the start of interpolation; it will have values in between and then a @c TOKEN_STRING to close it.
     // The type is a string unless interpolation is found.
     TokenType type {TOKEN_STRING};
@@ -408,23 +403,24 @@ export class Lexer {
     buffer.reserve(12); // CONSIDER! Is this a good default?
 
     while (true) {
+      if (at_eof()) {
+        report_error("String is missing closing quotation mark", start_offset_);
+        return;
+      }
       const char c {advance()};
       if (c == '"') break;
       if (c == '\r') continue; // To stay platform-independent.
       if (c == '\n') {
         report_error("String is missing closing quotation mark; newlines aren't allowed in strings", start_offset_);
-        return make_token(TOKEN_STRING);
-      }
-      if (at_eof()) {
-        report_error("String is missing closing quotation mark", start_offset_);
-        return make_token(TOKEN_STRING);
+        make_token(TOKEN_STRING);
+        return;
       }
 
       // String interpolation, which looks like this: "abc =(thing)"
       if (c == '=' && peek() == '(') {
         if (interpolation_nesting_ < MAX_INTERPOLATION_NEST) {
           advance(); // The parenthesis.
-          type = TOKEN_INTERPOLATION;
+          type                              = TOKEN_INTERPOLATION;
           // When we find a closing parenthesis, we need to know it's THE closing parenthesis.
           // This list stores the current parenthesis nesting for each level of interpolation to handle things like this:
           //   "hello, world with a population of =(20 * (i + 3))!"
@@ -433,92 +429,125 @@ export class Lexer {
         }
 
         report_error("Too many nested string-interpolations", offset_ + 1);
-        return make_token(TOKEN_STRING);
+        return;
       }
 
-    // @formatter:off because it doesn't like two statements on one line.
-    if (c == '\\') {
-      switch (advance()) {
-        case '\\': buffer.push_back('\\'); break;
-        case '"': buffer.push_back('"'); break;
-        case '=': buffer.push_back('='); break;
-        case '0': buffer.push_back('\0'); break;
-        case 'a': buffer.push_back('\a'); break;
-        case 'b': buffer.push_back('\b'); break;
-        case 'e': buffer.push_back('\033'); break;
-        case 'f': buffer.push_back('\f'); break;
-        case 'n': buffer.push_back('\n'); break;
-        case 'r': buffer.push_back('\r'); break;
-        case 't': buffer.push_back('\t'); break;
-        case 'u': {
-          const std::size_t sequence_start_offset {offset_};
-          const std::uint32_t code_point {read_hex(4)};
-          append_utf8(buffer, code_point, sequence_start_offset);
-          break;
+      if (c == '\\') {
+        if (at_eof()) {
+          report_error("String is missing closing quotation mark", start_offset_);
+          return;
         }
-        case 'U': {
-          const std::size_t sequence_start_offset {offset_};
-          const std::uint32_t code_point {read_hex(8)};
-          append_utf8(buffer, code_point, sequence_start_offset);
-          break;
+        switch (advance()) {
+          case '\\': buffer.push_back('\\');
+            break;
+          case '"': buffer.push_back('"');
+            break;
+          case '=': buffer.push_back('=');
+            break;
+          case '0': buffer.push_back('\0');
+            break;
+          case 'a': buffer.push_back('\a');
+            break;
+          case 'b': buffer.push_back('\b');
+            break;
+          case 'e': buffer.push_back('\033');
+            break;
+          case 'f': buffer.push_back('\f');
+            break;
+          case 'n': buffer.push_back('\n');
+            break;
+          case 'r': buffer.push_back('\r');
+            break;
+          case 't': buffer.push_back('\t');
+            break;
+          case 'u': {
+            const std::size_t sequence_start_offset {offset_};
+            const std::uint32_t code_point {read_hex(4)};
+            append_utf8(buffer, code_point, sequence_start_offset);
+            break;
+          }
+          case 'U': {
+            const std::size_t sequence_start_offset {offset_};
+            const std::uint32_t code_point {read_hex(8)};
+            append_utf8(buffer, code_point, sequence_start_offset);
+            break;
+          }
+          case 'v': buffer.push_back('\v');
+            break;
+          case 'x': {
+            const std::uint32_t byte {read_hex(2)};
+            buffer.push_back(static_cast<char>(byte));
+            break;
+          }
+          default:
+            report_error("Invalid escape character", offset_ - 1);
         }
-        case 'v': buffer.push_back('\v'); break;
-        case 'x': {
-          const std::uint32_t byte {read_hex(2)};
-          buffer.push_back(static_cast<char>(byte));
-          break;
-        }
-        default:
-          report_error("Invalid escape character", offset_ - 1);
+      } else {
+        buffer.push_back(c);
       }
-    } else {
-      buffer.push_back(c);
     }
-  }
-    // @formatter:on again
 
-    return make_token(type, buffer);
+    make_token(type, buffer);
   }
 
   /**
    * Scans a single character, delineated with single-quotes. Allows most of the same escape sequences that @c string() allows.
-   * @return A @c TOKEN_CHARACTER, not to be confused with one of Tolkien's characters (ex. Sam or Treebeard)
+   * Creates a @c TOKEN_CHARACTER, not to be confused with one of Tolkien's characters (ex. Sam or Treebeard).
    */
-  [[nodiscard]] Token character() {
-    char value {};
+  void character() {
+    if (at_eof()) {
+      report_error("Character literal is missing closing quotation mark", start_offset_);
+      return;
+    }
+
     const char c {advance()};
+    char value {};
 
     if (c == '\'') {
       report_error("Empty characters are not allowed", start_offset_);
-      return make_token(TOKEN_CHAR);
+      return;
     }
 
     if (c == '\n') {
       report_error("Character literal is missing closing quotation mark", start_offset_);
-      return make_token(TOKEN_CHAR);
+      return;
     }
 
-  // @formatter:off
-  if (c == '\\') {
-    switch (advance()) {
-      case '\\': value = '\\'; break;
-      case '\'': value = '\''; break;
-      case '0': value = '\0'; break;
-      case 'a': value = '\a'; break;
-      case 'b': value = '\b'; break;
-      case 'e': value = '\033'; break;
-      case 'f': value = '\f'; break;
-      case 'n': value = '\n'; break;
-      case 'r': value = '\r'; break;
-      case 't': value = '\t'; break;
-      case 'v': value = '\v'; break;
-      // CONSIDER! Store a character as a char32_t, allowing longer Unicode code points.
-      case 'x': value = static_cast<char>(read_hex(2)); break;
-      default:
-        report_error("Invalid escape character", offset_ - 1);
-    }
-  } else value = c;
-    // @formatter:on
+    if (c == '\\') {
+      if (at_eof()) {
+        report_error("Character literal is missing closing quotation mark", start_offset_);
+        return;
+      }
+      switch (advance()) {
+        case '\\': value = '\\';
+          break;
+        case '\'': value = '\'';
+          break;
+        case '0': value = '\0';
+          break;
+        case 'a': value = '\a';
+          break;
+        case 'b': value = '\b';
+          break;
+        case 'e': value = '\033';
+          break;
+        case 'f': value = '\f';
+          break;
+        case 'n': value = '\n';
+          break;
+        case 'r': value = '\r';
+          break;
+        case 't': value = '\t';
+          break;
+        case 'v': value = '\v';
+          break;
+        // CONSIDER! Store a character as a char32_t, allowing longer Unicode code points.
+        case 'x': value = static_cast<char>(read_hex(2));
+          break;
+        default:
+          report_error("Invalid escape character", offset_ - 1);
+      }
+    } else value = c;
 
     if (!match('\'')) {
       const std::size_t possible_end_offset {offset_ - 1}; // To check if a backslash was accidentally escaped.
@@ -539,18 +568,13 @@ export class Lexer {
           }
         );
       }
-
-      return make_token(TOKEN_CHAR);
-    }
-
-    return make_token(TOKEN_CHAR, value);
+    } else make_token(TOKEN_CHAR, value);
   }
 
   /**
-   * Scans a hexadecimal number. No support for floating point or exponents.
-   * @return A @c TOKEN_NUMBER
+   * Scans a hexadecimal number and adds it to @c tokens_. No support for floating point or exponents.
    */
-  [[nodiscard]] Token hex_number() {
+  void hex_number() {
     const auto is_hex_digit {
       [](char c) {
         return std::isdigit(static_cast<unsigned char>(c)) != 0 || (c <= 'f' && c >= 'a') || (c <= 'F' && c >= 'A');
@@ -559,7 +583,7 @@ export class Lexer {
 
     if (!is_hex_digit(peek())) {
       report_error("Expected a hex digit after 0x", offset_);
-      return make_token(TOKEN_NUMBER);
+      return;
     }
     consume_digit_chunk(is_hex_digit);
 
@@ -567,22 +591,22 @@ export class Lexer {
       report_error("Character appears to be part of the number, but is actually not", offset_, Diagnostic::WARNING);
     }
 
-    auto raw_hex {std::string {src_.substr(start_offset_, offset_ - start_offset_)}};
+    // +2 and -2 to account for 0x.
+    auto raw_hex {std::string {src_.substr(start_offset_ + 2, offset_ - start_offset_ - 2)}};
     std::erase(raw_hex, '_');
     auto hex {static_cast<double>(std::stoll(raw_hex, nullptr, 16))};
-    return make_token(TOKEN_NUMBER, hex);
+    make_token(TOKEN_NUMBER, hex);
   }
 
   /**
-   * Scans a binary number. No support for floating point or exponents.
-   * @return A @c TOKEN_NUMBER
+   * Scans a binary number and adds it to @c tokens_. No support for floating point or exponents.
    */
-  [[nodiscard]] Token binary_number() {
+  void binary_number() {
     const auto is_binary_digit {[](char c) { return c == '0' || c == '1'; }};
 
     if (!is_binary_digit(peek())) {
       report_error("Expected a binary digit after 0b", offset_);
-      return make_token(TOKEN_NUMBER);
+      return;
     }
     consume_digit_chunk(is_binary_digit);
 
@@ -590,10 +614,11 @@ export class Lexer {
       report_error("Character appears to be part of the number, but is actually not", offset_, Diagnostic::WARNING);
     }
 
-    auto raw_binary {std::string {src_.substr(start_offset_, offset_ - start_offset_)}};
+    // +2 and -2 to account for 0b.
+    auto raw_binary {std::string {src_.substr(start_offset_ + 2, offset_ - start_offset_ - 2)}};
     std::erase(raw_binary, '_');
     auto binary {static_cast<double>(std::stoll(raw_binary, nullptr, 2))};
-    return make_token(TOKEN_NUMBER, binary);
+    make_token(TOKEN_NUMBER, binary);
   }
 
   /**
@@ -623,9 +648,8 @@ export class Lexer {
 
   /**
    * Scans a decimal number, including optional fractional and exponent part.
-   * @return A token for the scanned number
    */
-  [[nodiscard]] Token number() {
+  void number() {
     const auto is_digit {[](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; }};
 
     // This, number(), is called after a digit is found, so we can consume the rest of them.
@@ -646,7 +670,7 @@ export class Lexer {
 
       if (!is_digit(peek())) {
         report_error("Exponent requires a digit", offset_);
-        return make_token(TOKEN_NUMBER);
+        return;
       }
 
       consume_digit_chunk(is_digit);
@@ -662,18 +686,17 @@ export class Lexer {
     auto raw_decimal {std::string {src_.substr(start_offset_, offset_ - start_offset_)}};
     std::erase(raw_decimal, '_');
     auto decimal {std::stod(raw_decimal)};
-    return make_token(TOKEN_NUMBER, decimal);
+    make_token(TOKEN_NUMBER, decimal);
   }
 
   /**
-   * Check for indents or dedents. Should only be called at the start of a line.
-   * @return An indent or dedent token if applicable, otherwise @c std::nullopt
+   * Check for indents or dedents and makes necessary tokens. Should only be called at the start of a line.
    */
-  std::optional<Token> indentation() {
+  void indentation() {
     // Loop through characters until something significant (not whitespace or comment) is found.
     while (true) {
       switch (peek()) {
-        case '\0': return std::nullopt; // EOF, no need to report this indentation.
+        case '\0': return; // EOF, no need to report this indentation.
 
         case ' ':  // Whitespace character
         case '\r': // Whitespace character
@@ -681,7 +704,10 @@ export class Lexer {
           advance();
           continue;
 
-        case '\t': report_error("Tabs are not allowed in indentation", offset_);
+        case '\t':
+          report_error("Tabs are not allowed in indentation", offset_);
+          advance();
+          continue;
 
         case '#': {
           advance();
@@ -699,19 +725,16 @@ export class Lexer {
     const int indent {col - 1};
 
     if (indent > indents_.back()) { // If it's an indentation...
-      // We'll return an indent token, so we don't need to keep looking.
+      // We'll return after adding an indent token, so we don't need to keep looking.
       check_indent_ = false;
 
       indents_.push_back(indent);
-      return make_token(TOKEN_INDENT);
+      make_token(TOKEN_INDENT);
+      return;
     }
 
-    bool had_a_dedent {false};
-    // ReSharper disable once CppDFALoopConditionNotUpdated because it IS updated clearly with pop_back().
     while (indent < indents_.back()) { // If there are dedents...
-      had_a_dedent = true;
-
-      ++dedents_queued_;
+      dedent_newline_pair();
       indents_.pop_back(); // Check again with a new, more shallow indent.
 
       // So, um, this really shouldn't be happening. Because, you know, it would mean... it would mean the indentation level was less than zero.
@@ -719,38 +742,29 @@ export class Lexer {
         report_error("AAAAH", offset_);
     }
 
-    if (had_a_dedent) {
-      if (indent != indents_.back()) {
-        dedents_queued_ = 0;
-        report_error("Indentation does not match any previous line", offset_);
-        return std::nullopt; // CONSIDER! What is best to return here?
-      }
-      --dedents_queued_;
-      return make_token(TOKEN_DEDENT);
-    }
+    if (indent != indents_.back())
+      report_error("Indentation does not match any previous line", offset_);
 
     // We're not at the start of a line anymore.
     check_indent_ = false;
-    return std::nullopt;
   }
 
   /**
-   * @return A dedent if necessary, otherwise EOF token
+   * Adds as many dedents as necessary then an EOF token.
    */
-  [[nodiscard]] Token eof() {
+  void eof() {
     start_offset_ = offset_;
 
-    // Create dedents at EOF: emit one now and queue the rest.
-    // The indents list should still hold the original 0.
+    // Create dedents at EOF.
     const int open_blocks {static_cast<int>(indents_.size()) - 1};
     if (open_blocks > 0) {
+      // The indents list should still hold the original 0.
       indents_.resize(1);
-      dedents_queued_ += open_blocks;
 
-      --dedents_queued_;
-      return make_token(TOKEN_DEDENT);
+      for (int i {0}; i < open_blocks; ++i)
+        dedent_newline_pair();
     }
-    return make_token(TOKEN_EOF);
+    make_token(TOKEN_EOF);
   }
 
   public:
@@ -761,107 +775,158 @@ export class Lexer {
   ~Lexer() = default;
 
   /**
-   * The only function here that NEEDS to be exposed to the public. Retrieves the next token.
-   * @return A token, specifically the next one
+   * Read the whole source file and tokenize it into @c tokens_. Will not reattempt if a scan has already been done.
    */
-  [[nodiscard]] Token next_token() {
-    start_offset_ = offset_;
+  void scan_all() {
+    // No need to scan twice.
+    if (!tokens_.empty()) return;
 
-    if (prev_type_ == TOKEN_DEDENT) return make_token(TOKEN_LINE);
-
-    // Top priority is to return dedents if more are called for.
-    if (dedents_queued_ > 0) {
-      --dedents_queued_;
-      return make_token(TOKEN_DEDENT);
-    }
-
-    if (check_indent_) {
-      if (const auto token {indentation()})
-        return *token;
-      check_indent_ = false;
-    }
-
-    // Keep returning EOFs once we reach the end of the source.
-    if (at_eof()) return eof();
-
-    // The main loop, which will really only need to repeat once in most cases. Whitespace (including comments) is the only thing that will fail to produce a
-    // token or an error.
     do {
       start_offset_ = offset_;
+
+      if (check_indent_) {
+        indentation();
+        check_indent_ = false;
+        continue;
+      }
+
+      if (at_eof()) break;
 
       switch (const char c {advance()}) {
         // Special rules because of string interpolation.
         case '(': {
           // Increment the number of open parentheses inside the innermost nested interpolation.
           if (interpolation_nesting_ > 0) parens_[interpolation_nesting_ - 1]++;
-          return make_token(TOKEN_LEFT_PAREN);
+          make_token(TOKEN_LEFT_PAREN);
+          continue;
         }
         case ')': {
           // Close the most recently opened parenthesis, and if we're out of the interpolation, continue the string.
           if (interpolation_nesting_ > 0 && --parens_[interpolation_nesting_ - 1] == 0) {
             --interpolation_nesting_;
-            return string();
+            string();
+            continue;
           }
-          return make_token(TOKEN_RIGHT_PAREN);
+          make_token(TOKEN_RIGHT_PAREN);
+          continue;
         }
         // Handled easily here.
-        case '[': return make_token(TOKEN_LEFT_BRACKET);
-        case ']': return make_token(TOKEN_RIGHT_BRACKET);
+        case '[':
+          make_token(TOKEN_LEFT_BRACKET);
+          continue;
+        case ']':
+          make_token(TOKEN_RIGHT_BRACKET);
+          continue;
         case '{':
           ++brace_nesting_;
-          return make_token(TOKEN_LEFT_BRACE);
+          make_token(TOKEN_LEFT_BRACE);
+          continue;
         case '}':
           if (--brace_nesting_ < 0)
             report_error("Extra closing brace", offset_);
-          return make_token(TOKEN_RIGHT_BRACE);
-        case ';': return make_token(TOKEN_SEMICOLON);
-        case ',': return make_token(TOKEN_COMMA);
-        case '.': return make_token(match('.') ? (match('<') ? TOKEN_DOT_DOT_LT : TOKEN_DOT_DOT) : TOKEN_DOT);
-        case '?': return make_token(match('.') ? TOKEN_QUEST_DOT : match(':') ? TOKEN_QUEST_COLON : TOKEN_QUEST);
-        case ':': return make_token(match(':') ? TOKEN_COLON_COLON : TOKEN_COLON);
-        case '*': return make_token(match('*') ? (match('=') ? TOKEN_STAR_STAR_EQ : TOKEN_STAR_STAR) : match('=') ? TOKEN_STAR_EQ : TOKEN_STAR);
-        case '+': return make_token(match('=') ? TOKEN_PLUS_EQ : match('+') ? TOKEN_PLUS_PLUS : TOKEN_PLUS);
-        case '/': return make_token(match('=') ? TOKEN_SLASH_EQ : TOKEN_SLASH);
-        case '-': return make_token(match('>') ? TOKEN_RIGHT_ARROW : match('=') ? TOKEN_MINUS_EQ : match('-') ? TOKEN_MINUS_MINUS : TOKEN_MINUS);
-        case '%': return make_token(match('=') ? TOKEN_PERCENT_EQ : TOKEN_PERCENT);
-        case '|': return make_token(match('=') ? TOKEN_PIPE_EQ : TOKEN_PIPE);
-        case '^': return make_token(match('=') ? TOKEN_CARET_EQ : TOKEN_CARET);
-        case '&': return make_token(match('=') ? TOKEN_AMPERSAND_EQ : TOKEN_AMPERSAND);
-        case '~': return make_token(match('~') ? TOKEN_TILDE_TILDE : TOKEN_TILDE);
-        case '!': return make_token(match('=') ? TOKEN_BANG_EQ : TOKEN_BANG);
-        case '=': return make_token(match('=') ? TOKEN_EQ_EQ : TOKEN_EQ);
-        case '>': return make_token(match('=') ? TOKEN_GT_EQ : match('>') ? TOKEN_GT_GT : TOKEN_GT);
-        case '<': return make_token(match('=') ? TOKEN_LT_EQ : match('<') ? TOKEN_LT_LT : TOKEN_LT);
+          make_token(TOKEN_RIGHT_BRACE);
+          continue;
+        case ';': make_token(TOKEN_SEMICOLON);
+          continue;
+        case ',': make_token(TOKEN_COMMA);
+          continue;
+        case '.': make_token(match('.') ? (match('<') ? TOKEN_DOT_DOT_LT : TOKEN_DOT_DOT) : TOKEN_DOT);
+          continue;
+        case '?': make_token(match('.') ? TOKEN_QUEST_DOT : match(':') ? TOKEN_QUEST_COLON : TOKEN_QUEST);
+          continue;
+        case ':': make_token(match(':') ? TOKEN_COLON_COLON : TOKEN_COLON);
+          continue;
+        case '*':
+          make_token(match('*') ? (match('=') ? TOKEN_STAR_STAR_EQ : TOKEN_STAR_STAR) : match('=') ? TOKEN_STAR_EQ : TOKEN_STAR);
+          continue;
+        case '+': make_token(match('=') ? TOKEN_PLUS_EQ : match('+') ? TOKEN_PLUS_PLUS : TOKEN_PLUS);
+          continue;
+        case '/': make_token(match('=') ? TOKEN_SLASH_EQ : TOKEN_SLASH);
+          continue;
+        case '-': make_token(match('>') ? TOKEN_RIGHT_ARROW : match('=') ? TOKEN_MINUS_EQ : match('-') ? TOKEN_MINUS_MINUS : TOKEN_MINUS);
+          continue;
+        case '%': make_token(match('=') ? TOKEN_PERCENT_EQ : TOKEN_PERCENT);
+          continue;
+        case '|': make_token(match('=') ? TOKEN_PIPE_EQ : TOKEN_PIPE);
+          continue;
+        case '^': make_token(match('=') ? TOKEN_CARET_EQ : TOKEN_CARET);
+          continue;
+        case '&': make_token(match('=') ? TOKEN_AMPERSAND_EQ : TOKEN_AMPERSAND);
+          continue;
+        case '~': make_token(match('~') ? TOKEN_TILDE_TILDE : TOKEN_TILDE);
+          continue;
+        case '!': make_token(match('=') ? TOKEN_BANG_EQ : TOKEN_BANG);
+          continue;
+        case '=': make_token(match('=') ? TOKEN_EQ_EQ : TOKEN_EQ);
+          continue;
+        case '>': make_token(match('=') ? TOKEN_GT_EQ : match('>') ? TOKEN_GT_GT : TOKEN_GT);
+          continue;
+        case '<': make_token(match('=') ? TOKEN_LT_EQ : match('<') ? TOKEN_LT_LT : TOKEN_LT);
+          continue;
         // Not handled here.
-        case '`': return backtick_identifier();
-        case '"': return string();
-        case '\'': return character();
+        case '`': backtick_identifier();
+          continue;
+        case '"': string();
+          continue;
+        case '\'': character();
+          continue;
         case '#':
-          if (const std::optional opt {line_comment()}) return *opt;
-          break;
+          line_comment();
+          continue;
         // Whitespace cases.
         case '\n':
           if (brace_nesting_ > 0) break;
           check_indent_ = true;
-          return make_token(TOKEN_LINE);
+          make_token(TOKEN_LINE);
+          continue;
         case ' ':
         case '\t':
         case '\r':
           while (peek() == ' ' || peek() == '\t' || peek() == '\r') advance();
           break;
         case '0': // Zero-prefixed numbers (custom base)
-          if (match('x')) return hex_number();
-          if (match('b')) return binary_number();
-          return number();
+          if (match('x')) hex_number();
+          else if (match('b')) binary_number();
+          else number();
+          continue;
         default:
-          if (c == '_' || std::isalpha(static_cast<unsigned char>(c)) != 0) return word();
-          if (std::isdigit(static_cast<unsigned char>(c)) != 0) return number();
-          report_error("Unexpected character", offset_ - 1);
+          if (c == '_' || std::isalpha(static_cast<unsigned char>(c)) != 0) word();
+          else if (std::isdigit(static_cast<unsigned char>(c)) != 0) number();
+          else report_error("Unexpected character", offset_ - 1);
       }
     } while (!at_eof());
 
-    // It has to be EOF by this point
-    return eof();
+    eof();
+  }
+
+  /**
+   * @return The lexer's tokens as a const reference.
+   */
+  [[nodiscard]] const std::vector<Token>& get_tokens() const { return tokens_; }
+
+  /**
+   * @return The lexer's tokens as a rvalue reference for @c std::move() during parser creation.
+   */
+  std::vector<Token>&& move_tokens() { return std::move(tokens_); }
+
+  void print_tokens() const {
+    for (const auto& token : tokens_) {
+      if (token.type == TOKEN_EOF) {
+        std::cout << "EOF: col " << offset_to_line_col(token.start_offset).second << "\n";
+        continue;
+      }
+
+      const auto [line, col] {offset_to_line_col(token.start_offset)};
+      if (token.type == TOKEN_INDENT) {
+        std::cout << "Indent\n";
+      } else if (token.type == TOKEN_DEDENT) {
+        std::cout << "Dedent\n";
+      } else if (token.type == TOKEN_LINE) {
+        std::cout << "Newline\n";
+      } else {
+        std::cout << "Token '" << token.src_string << "': type " << token.type << ", " << line << ":" << col << ", length " << token.length << "\n";
+      }
+    }
   }
 
   [[nodiscard]] const std::string& get_src() const { return src_; }

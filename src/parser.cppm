@@ -47,8 +47,6 @@ enum class Precedence {
 export class Parser {
   // Final AST tree once parsed.
   StmtNode program_ {};
-  // The lexer that created the tokens for this parser. Used for one purpose: tokens_.
-  Lexer& lexer_;
   // Self-explanatory.
   std::vector<Token> tokens_ {};
   // Next token in line to be parsed.
@@ -1340,19 +1338,9 @@ export class Parser {
   // @formatter:on
 
   public:
-  explicit Parser(Lexer& lexer) : lexer_ {lexer} {
-    while (true) {
-      const auto next {lexer_.next_token()};
-      tokens_.emplace_back(next);
-      if (next.type == TOKEN_EOF) break;
-    }
+  explicit Parser(std::vector<Token>&& tokens) : tokens_ {std::move(tokens)} {
     current_ = tokens_.data();
   }
-
-  /**
-   * @return The parser's tokens as a const reference.
-   */
-  [[nodiscard]] const std::vector<Token>& get_tokens() const { return tokens_; }
 
   /**
    * Parses the input token stream and generates an AST which is stored in @c program_ if there are no errors.

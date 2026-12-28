@@ -7,14 +7,9 @@ import parser;
 
 import std;
 
-static Token scan_single(const std::string& src) {
-  Lexer lexer {src};
-  return lexer.next_token();
-}
-
 static bool has_error(const std::string& src) {
   Lexer lexer {src};
-  while (lexer.next_token().type != TOKEN_EOF) {}
+  lexer.scan_all();
   return !lexer.get_diagnostics().empty();
 }
 
@@ -32,7 +27,8 @@ TEST(Comment, FileTest) {
   buffer << file.rdbuf();
   std::string source {buffer.str()};
   Lexer lexer {source};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
 
   EXPECT_TRUE(lexer.get_diagnostics().empty());
   parser.parse();
@@ -60,7 +56,8 @@ TEST(Identifier, FileTest) {
   buffer << file.rdbuf();
   std::string source {buffer.str()};
   Lexer lexer {source};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
 
   EXPECT_TRUE(lexer.get_diagnostics().empty());
   parser.parse();
@@ -76,8 +73,11 @@ TEST(Identifier, BacktickIdentifierEmpty) {
 }
 
 TEST(Identifier, BacktickIdentifierLength) {
-  const Token token {scan_single("`four`")};
+  Lexer lexer {"`four`"};
+  lexer.scan_all();
+  const Token& token {lexer.get_tokens().front()};
   EXPECT_EQ(token.length, 4);
+  EXPECT_EQ(token.src_string, "four");
 }
 
 // Number
@@ -90,7 +90,8 @@ TEST(Number, FileTest) {
   buffer << file.rdbuf();
   std::string source {buffer.str()};
   Lexer lexer {source};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
 
   EXPECT_TRUE(lexer.get_diagnostics().empty());
   parser.parse();
@@ -136,7 +137,8 @@ TEST(String, FileTest) {
   buffer << file.rdbuf();
   std::string source {buffer.str()};
   Lexer lexer {source};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
 
   EXPECT_TRUE(lexer.get_diagnostics().empty());
   parser.parse();
@@ -168,7 +170,8 @@ TEST(Indentation, FileTest) {
   buffer << file.rdbuf();
   std::string source {buffer.str()};
   Lexer lexer {source};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
 
   EXPECT_TRUE(lexer.get_diagnostics().empty());
   parser.parse();
@@ -188,4 +191,41 @@ TEST(Indentation, Tabs) {
 // Other little things
 TEST(Misc, UnexpectedCharacter) {
   EXPECT_TRUE(has_error("@$"));
+}
+
+TEST(Misc, EmptyAndWhitespaceInput) {
+  for (const std::string src : {"", "   ", "# comment"}) {
+    Lexer lexer {src};
+    lexer.scan_all();
+    ASSERT_FALSE(lexer.get_tokens().empty());
+    EXPECT_EQ(lexer.get_tokens().back().type, TOKEN_EOF);
+    EXPECT_TRUE(lexer.get_diagnostics().empty());
+    const auto count {lexer.get_tokens().size()};
+    lexer.scan_all();
+    EXPECT_EQ(lexer.get_tokens().size(), count);
+  }
+}
+
+TEST(Misc, TokenValues) {
+  Lexer lexer {"name 0 42 0x2a 0b101 \"ok\""};
+  lexer.scan_all();
+  ASSERT_TRUE(lexer.get_diagnostics().empty());
+  const auto& tokens {lexer.get_tokens()};
+  ASSERT_EQ(tokens.size(), 7);
+  EXPECT_EQ(tokens[0].type, TOKEN_IDENTIFIER);
+  EXPECT_EQ(tokens[0].src_string, "name");
+  for (std::size_t i {1}; i <= 4; ++i)
+    EXPECT_EQ(tokens[i].type, TOKEN_NUMBER);
+  EXPECT_DOUBLE_EQ(std::any_cast<double>(tokens[1].value), 0);
+  EXPECT_DOUBLE_EQ(std::any_cast<double>(tokens[2].value), 42);
+  EXPECT_DOUBLE_EQ(std::any_cast<double>(tokens[3].value), 42);
+  EXPECT_DOUBLE_EQ(std::any_cast<double>(tokens[4].value), 5);
+  EXPECT_EQ(tokens[5].type, TOKEN_STRING);
+  EXPECT_EQ(std::any_cast<std::string>(tokens[5].value), "ok");
+  EXPECT_EQ(tokens.back().type, TOKEN_EOF);
+}
+
+TEST(String, TrailingEscapeAtEof) {
+  EXPECT_TRUE(has_error("\"abc\\"));
+  EXPECT_TRUE(has_error("'\\"));
 }

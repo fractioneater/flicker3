@@ -11,7 +11,8 @@ import std;
 TEST(GeneralParsing, BasicVariableDeclaration) {
   const std::string src {"var x = 42\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_TRUE(parser.get_diagnostics().empty());
 }
@@ -19,7 +20,8 @@ TEST(GeneralParsing, BasicVariableDeclaration) {
 TEST(GeneralParsing, MultipleStatements) {
   const std::string src {"var x = 42\nprint x\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_TRUE(parser.get_diagnostics().empty());
 }
@@ -27,7 +29,8 @@ TEST(GeneralParsing, MultipleStatements) {
 TEST(GeneralParsing, BlockWithIndentation) {
   const std::string src {"if x\n  pass\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_TRUE(parser.get_diagnostics().empty());
 }
@@ -38,7 +41,8 @@ TEST(GeneralParsing, ComplexFunction) {
     "  return a + b\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_TRUE(parser.get_diagnostics().empty());
 }
@@ -54,7 +58,8 @@ TEST(GeneralParsing, ClassUsingPreamble) {
     "  var value: BodyAlias?\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
   ASSERT_TRUE(parser.get_diagnostics().empty());
   ASSERT_TRUE(program);
@@ -76,7 +81,8 @@ TEST(GeneralParsing, ClassUsingPreamble) {
 TEST(GeneralParsing, ClassPreambleWithoutSupertypes) {
   const std::string src {"class Example\n  using \"module\"\n  using Alias = Number\n  var value: Alias?\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
   ASSERT_TRUE(parser.get_diagnostics().empty());
   const auto cls {std::dynamic_pointer_cast<Statements::Class>(program->items[0])};
@@ -89,7 +95,8 @@ TEST(GeneralParsing, ClassPreambleWithoutSupertypes) {
 TEST(ParseErrors, UsingBetweenSupertypes) {
   const std::string src {"class Example\n  is First\n  using Alias = Number\n  is Second\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_TRUE(parser.encountered_halt());
 }
@@ -97,7 +104,8 @@ TEST(ParseErrors, UsingBetweenSupertypes) {
 TEST(GeneralParsing, Variance) {
   const std::string src {"class Example of -A +B C -D\n  init do pass\n"};
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   const auto program {std::dynamic_pointer_cast<Statements::Program>(parser.parse())};
   ASSERT_TRUE(parser.get_diagnostics().empty());
   const auto cls {std::dynamic_pointer_cast<Statements::Class>(program->items[0])};
@@ -119,7 +127,8 @@ TEST(ErrorRecovery, SyncEndAtDedent) {
     "  print \"b\"\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }
@@ -132,7 +141,8 @@ TEST(ErrorRecovery, RandomIndent) {
     "  print \"b\"\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }
@@ -144,7 +154,8 @@ TEST(ErrorRecovery, MissingIndent) {
     "  print \"b\"\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }
@@ -155,7 +166,8 @@ TEST(ErrorRecovery, Weird) {
     "  print \"a\" \"b\"\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }
@@ -167,7 +179,8 @@ TEST(ErrorRecovery, RandomBlock) {
     "  print \"a\"\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }
@@ -183,7 +196,8 @@ TEST(ErrorRecovery, ErrorInsideRandomBlock) {
     "var d = 32\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 2);
 }
@@ -196,7 +210,8 @@ TEST(ErrorRecovery, RandomBlockInNamespaceBeforeEOF) {
     "    var x = 3\n"
   };
   Lexer lexer {src};
-  Parser parser {lexer};
+  lexer.scan_all();
+  Parser parser {lexer.move_tokens()};
   parser.parse();
   EXPECT_EQ(parser.get_diagnostics().size(), 1);
 }

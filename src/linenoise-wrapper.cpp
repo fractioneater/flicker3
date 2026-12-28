@@ -5,7 +5,6 @@
  */
 
 #include "linenoise-wrapper.h"
-
 #include "linenoise.hpp"
 
 #include <stdexcept>
@@ -45,7 +44,7 @@ void add_history(const std::string& line) {
 }
 
 bool load_history(const char* path) {
-  linenoise::SetHistoryMaxLen(124);
+  linenoise::SetHistoryMaxLen(100);
   return linenoise::LoadHistory(path);
 }
 
