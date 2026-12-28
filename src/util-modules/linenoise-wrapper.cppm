@@ -4,12 +4,8 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-#include "linenoise-wrapper.h"
+module;
 #include "linenoise.hpp"
-
-#include <stdexcept>
-#include <vector>
-
 #if defined(_WIN32)
 #  include <windows.h>
 #elif defined(__APPLE__)
@@ -27,32 +23,68 @@
 #  error "Unsupported platform: add a branch for your OS"
 #endif
 
-void enable_multiline() {
+export module linenoisewrapper;
+
+import std;
+
+/**
+ * Enables multiline mode in Linenoise.
+ */
+export void enable_multiline() {
   linenoise::SetMultiLine(true);
 }
 
-void set_continuation_prompt(const char* prompt) {
+/**
+ * Sets the continuation prompt for Linenoise. Used on multiline input.
+ * @param prompt Prompt to display on a continuation line
+ */
+export void set_continuation_prompt(const char* prompt) {
   linenoise::SetContinuationPrompt(prompt);
 }
 
-bool read_line(const char* prompt, std::string& line) {
+/**
+ * Reads a line with Linenoise :)
+ * @param prompt Message to display before getting input
+ * @param line Output ref to hold the line after reading it
+ * @return False if the user asks to quit, true otherwise
+ */
+export bool read_line(const char* prompt, std::string& line) {
   return !linenoise::Readline(prompt, line);
 }
 
-void add_history(const std::string& line) {
+/**
+ * Adds a line to Linenoise's history storage.
+ * @param line Line to add to the history
+ */
+export void add_history(const std::string& line) {
   linenoise::AddHistory(line.c_str());
 }
 
-bool load_history(const char* path) {
+/**
+ * Loads history file into Linenoise's history.
+ * @param path History file path
+ * @return Not used
+ */
+export bool load_history(const char* path) {
   linenoise::SetHistoryMaxLen(100);
   return linenoise::LoadHistory(path);
 }
 
-bool save_history(const char* path) {
+/**
+ * Saves Linenoise history to a file.
+ * @param path History file path
+ * @return
+ */
+export bool save_history(const char* path) {
   return linenoise::SaveHistory(path);
 }
 
-std::string get_executable_path() {
+/**
+ * Gets the path of the currently running executable.
+ * Used for REPL history.
+ * @return Path to the executable
+ */
+export std::string get_executable_path() {
   #if defined(_WIN32)
   // Windows: GetModuleFileName, growing the buffer until it fits.
   std::vector<char> buf(MAX_PATH);

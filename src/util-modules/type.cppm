@@ -5,7 +5,7 @@
  */
 
 module;
-#include "common.h"
+#include "../common.h"
 
 export module type;
 

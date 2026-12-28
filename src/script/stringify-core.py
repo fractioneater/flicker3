@@ -17,8 +17,8 @@ def escape(line):
   return line
 
 def main():
-  input_file = "src/core.fl"
-  output_file = "src/core.fl.cppm"
+  input_file = "src/util-modules/core.fl"
+  output_file = "src/util-modules/core.fl.cppm"
 
   # Ensure output directory exists.
   os.makedirs(os.path.dirname(output_file), exist_ok=True)

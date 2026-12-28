@@ -16,29 +16,28 @@ include(FetchContent)
 # Files are organized as a library so my code is only compiled once and flags can be applied specifically to it.
 add_library(flicker_lib)
 target_sources(flicker_lib
-	PRIVATE
-	src/linenoise-wrapper.h
-	src/linenoise-wrapper.cpp
-
 	PUBLIC FILE_SET HEADERS
 	BASE_DIRS src
 	FILES src/common.h
 
 	PUBLIC FILE_SET CXX_MODULES FILES
-	src/analyzer.cppm
-	src/analyzer-host.cppm
-	src/ast.cppm
-	src/bytecode-gen.cppm
-	src/core.fl.cppm
-	src/diagnostic.cppm
-	src/dot-printer.cppm
-	src/lexer.cppm
 	src/module.cppm
-	src/opcode.cppm
-	src/param.cppm
+	src/lexer.cppm
 	src/parser.cppm
-	src/type.cppm
+	src/analyzer.cppm
+	src/bytecode-gen.cppm
 	src/vm.cppm
+
+	src/util-modules/analyzer-host.cppm
+	src/util-modules/ast.cppm
+	src/util-modules/core.fl.cppm
+	src/util-modules/diagnostic.cppm
+	src/util-modules/dot-printer.cppm
+	src/util-modules/linenoise-wrapper.cppm
+	src/util-modules/opcode.cppm
+	src/util-modules/param.cppm
+	src/util-modules/type.cppm
+	src/util-modules/value.cppm
 )
 
 # Import Linenoise

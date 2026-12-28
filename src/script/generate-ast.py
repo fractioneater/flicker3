@@ -351,7 +351,7 @@ def write_output(path: Path, content: str) -> None:
 def main() -> None:
   parser = argparse.ArgumentParser(description="Generate ast module from a JSON spec.")
   parser.add_argument("--spec", type=Path, help="Path to JSON specification file.")
-  parser.add_argument("--output", type=Path, default=Path("src/ast.cppm"), help="Where to put the ast implementation.")
+  parser.add_argument("--output", type=Path, default=Path("src/util-modules/ast.cppm"), help="Where to put the ast implementation.")
   args = parser.parse_args()
 
   spec = load_spec(args.spec)
