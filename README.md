@@ -108,14 +108,14 @@ using StringList = List of String  # 2: Type aliases
 You can't _use_ Flicker yet, in the full sense, but you can _test_ it. Here's what I'm implying by making this distinction: the language won't work how you
 expect it to, but I'd appreciate reports of non-obvious bugs.
 
-**At the moment, Flicker cannot run your code. It can parse it, and that's cool, but don't expect to see it run.**
+**At the moment, Flicker can only run a few programs. It can parse everything and typecheck many things, but don't expect to see your code run.**
 
 To _test_ flicker:
 
 1. Download or clone this repo.
 2. Make sure you have CMake (at least 4.0) and Ninja installed.
-3. Make sure you have a C++ compiler capable of using the **C++23 standard**.
-4. **One-time setup:** run `cmake -S . -B build` to configure CMake's build directory.
+3. Make sure you have a C++ compiler capable of using the **C++23 standard** (on MacOS, you'll need to install a non-Apple `clang` for module support).
+4. **One-time setup:** run `cmake -S . -B build -G Ninja` to configure CMake's build directory.
 5. Run `cmake --build --target flicker_3 --preset release` (use `--preset debug` if you prefer).
 6. The executable will be in `build/flicker_3`. Give it execute permissions if necessary, then run it by itself for a REPL, or with a file path as an argument.
 7. Chances are, you'll want to mess around with debug flags in `src/common.h`. For example, if you'd rather just print tokens or export your code as a DOT tree
@@ -154,8 +154,6 @@ For a more detailed log of what's happening, check out `log.md`. This file, writ
 a memoir in case he ever needs to create a presentation on this project...
 
 And, if neither of those options satisfy you:  
-At the moment, he's taking on the burden of **the analyzer**. This is the system that resolves all names (of which there are three types: objects, types, and
-namespaces), checks objects with their types, handles state for functions, classes, loops, and such, and reports most of the compile-time errors. Eventually, it
-will handle type inference. Its implementation is probably a little more than half complete (though once it nears completion, the standard for "completion" will
-retreat further into the distance). One remark he passed on to me: "it's not quite as satisfying as the parser to see that a new feature works, but in terms of
-implementation, this is where the fun is at."
+At the moment, he's working on small chunks of the **bytecode generator** and the **interpreter/virtual machine**.
+This is how code goes from the AST to byte instructions and eventually, output.  
+He's also still working on the analyzer. There's a lot that needs to be done: core library classes, return checking, and, well, go read the TODOs in `analyzer.cppm` yourself.
