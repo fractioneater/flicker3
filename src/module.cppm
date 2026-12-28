@@ -6,7 +6,6 @@
 
 module;
 #include "common.h"
-#include "linenoise-wrapper.h"
 
 export module module_;
 
@@ -15,6 +14,7 @@ import analyzer_host;
 import bytecodegen;
 import core;
 import lexer;
+import linenoisewrapper;
 import parser;
 import type;
 import vm;
@@ -182,7 +182,7 @@ struct StandardModule : Module {
   bool run() override {
     if (status != MODULE_COMPILED) return false;
 
-    VirtualMachine vm {generator.get_bytecode()};
+    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
     return vm.run();
   }
 
@@ -218,7 +218,7 @@ struct CoreModule : Module {
   bool run() override {
     if (status != MODULE_COMPILED) return false;
 
-    VirtualMachine vm {generator.get_bytecode()};
+    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
     return vm.run();
   }
 
@@ -252,7 +252,7 @@ struct ReplModule : Module {
 
   private:
   bool run() override {
-    VirtualMachine vm {generator.get_bytecode()};
+    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
     return vm.run();
   }
 };

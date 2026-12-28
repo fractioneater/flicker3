@@ -4,6 +4,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+module;
+#include "common.h"
+
 export module bytecodegen;
 
 import ast;
@@ -11,6 +14,7 @@ import diagnostic;
 import lexer;
 import opcode;
 import type;
+import value;
 
 import std;
 
@@ -18,12 +22,38 @@ import std;
 
 export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   std::vector<std::uint8_t> result_ {};
-  std::vector<std::any> constants_ {}; // TODO: std::any is not good here.
+  std::vector<Value> constants_ {};
   std::vector<Diagnostic> diagnostics_ {};
 
   // Shortcut functions
 
-  void pop() { result_.emplace_back(OP_POP); }
+  void write_pop() { result_.emplace_back(OP_POP); }
+
+  void write_byte(std::uint8_t b) { result_.emplace_back(b); }
+
+  void write_variable_bytes(int arg) {
+    if (arg < 0x80) {
+      write_byte(arg);
+    } else {
+      write_byte(((arg >> 8) & 0xff) | 0x80);
+      write_byte(arg & 0xff);
+    }
+  }
+
+  int make_constant(Value value) {
+    if (constants_.size() == MAX_CONSTANTS) {
+      diagnostics_.emplace_back("Too many constants", Diagnostic::ERROR);
+      return 0;
+    }
+
+    constants_.emplace_back(value);
+    return static_cast<int>(constants_.size()) - 1;
+  }
+
+  void write_constant(Value value) {
+    write_byte(OP_CONSTANT);
+    write_variable_bytes(make_constant(value));
+  }
 
   // STATEMENTS
 
@@ -38,24 +68,24 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
 
   void visit_expression_stmt(const Statements::Expression& stmt) override {
     stmt.expression->VISIT;
-    pop();
+    write_pop();
   }
 
-  void visit_variable_stmt(const Statements::Variable& stmt) override {} // TODO: Not implemented.
-  void visit_function_stmt(const Statements::Function& stmt) override {} // TODO: Not implemented.
-  void visit_method_stmt(const Statements::Method& stmt) override {} // TODO: Not implemented.
-  void visit_class_stmt(const Statements::Class& stmt) override {} // TODO: Not implemented.
-  void visit_namespace_stmt(const Statements::Namespace& stmt) override {} // TODO: Not implemented.
-  void visit_import_stmt(const Statements::Import& stmt) override {} // TODO: Not implemented.
+  void visit_variable_stmt(const Statements::Variable& stmt) override {}    // TODO: Not implemented.
+  void visit_function_stmt(const Statements::Function& stmt) override {}    // TODO: Not implemented.
+  void visit_method_stmt(const Statements::Method& stmt) override {}        // TODO: Not implemented.
+  void visit_class_stmt(const Statements::Class& stmt) override {}          // TODO: Not implemented.
+  void visit_namespace_stmt(const Statements::Namespace& stmt) override {}  // TODO: Not implemented.
+  void visit_import_stmt(const Statements::Import& stmt) override {}        // TODO: Not implemented.
   void visit_type_alias_stmt(const Statements::TypeAlias& stmt) override {} // TODO: Not implemented.
-  void visit_if_stmt(const Statements::If& stmt) override {} // TODO: Not implemented.
-  void visit_while_stmt(const Statements::While& stmt) override {} // TODO: Not implemented.
-  void visit_each_stmt(const Statements::Each& stmt) override {} // TODO: Not implemented.
-  void visit_for_stmt(const Statements::For& stmt) override {} // TODO: Not implemented.
-  void visit_break_stmt(const Statements::Break& stmt) override {} // TODO: Not implemented.
-  void visit_continue_stmt(const Statements::Continue& stmt) override {} // TODO: Not implemented.
-  void visit_return_stmt(const Statements::Return& stmt) override {} // TODO: Not implemented.
-  void visit_pass_stmt(const Statements::Pass& stmt) override {} // TODO: Not implemented.
+  void visit_if_stmt(const Statements::If& stmt) override {}                // TODO: Not implemented.
+  void visit_while_stmt(const Statements::While& stmt) override {}          // TODO: Not implemented.
+  void visit_each_stmt(const Statements::Each& stmt) override {}            // TODO: Not implemented.
+  void visit_for_stmt(const Statements::For& stmt) override {}              // TODO: Not implemented.
+  void visit_break_stmt(const Statements::Break& stmt) override {}          // TODO: Not implemented.
+  void visit_continue_stmt(const Statements::Continue& stmt) override {}    // TODO: Not implemented.
+  void visit_return_stmt(const Statements::Return& stmt) override {}        // TODO: Not implemented.
+  void visit_pass_stmt(const Statements::Pass& stmt) override {}            // TODO: Not implemented.
 
   // EXPRESSIONS
 
@@ -76,19 +106,19 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   void visit_list_expr(const Expressions::List& expr) override {} // TODO: Not implemented.
   void visit_map_expr(const Expressions::Map& expr) override {} // TODO: Not implemented.
 
-  void visit_number_expr(const Expressions::Number& expr) override {} // TODO: Not implemented.
-  void visit_boolean_expr(const Expressions::Boolean& expr) override { result_.emplace_back(expr.value ? OP_TRUE : OP_FALSE); }
-  void visit_nil_expr(const Expressions::Nil& expr) override { result_.emplace_back(OP_NIL); }
-  void visit_char_expr(const Expressions::Char& expr) override {} // TODO: Not implemented.
+  void visit_number_expr(const Expressions::Number& expr) override { write_constant(number_val(expr.value)); }
+  void visit_boolean_expr(const Expressions::Boolean& expr) override { write_byte(expr.value ? OP_TRUE : OP_FALSE); }
+  void visit_nil_expr(const Expressions::Nil& expr) override { write_byte(OP_NIL); }
+  void visit_char_expr(const Expressions::Char& expr) override {}     // TODO: Not implemented.
   void visit_string_expr(const Expressions::String& expr) override {} // TODO: Not implemented.
 
   void visit_variable_expr(const Expressions::Variable& expr) override {} // TODO: Not implemented.
-  void visit_this_expr(const Expressions::This& expr) override {} // TODO: Not implemented.
-  void visit_super_expr(const Expressions::Super& expr) override {} // TODO: Not implemented.
+  void visit_this_expr(const Expressions::This& expr) override {}         // TODO: Not implemented.
+  void visit_super_expr(const Expressions::Super& expr) override {}       // TODO: Not implemented.
 
   void visit_print_expr(const Expressions::Print& expr) override {
     expr.expr->VISIT;
-    result_.emplace_back(OP_PRINT);
+    write_byte(OP_PRINT);
   }
 
   public:
@@ -100,6 +130,8 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
       std::cout << std::to_string(instruction) << '\n';
     }
   }
+
+  std::vector<Value>&& move_constants() { return std::move(constants_); }
 
   void reset() { result_.clear(); }
 

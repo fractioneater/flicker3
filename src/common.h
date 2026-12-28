@@ -15,7 +15,7 @@
 #define DEBUG_PRINT_DOT 0
 #define DEBUG_DOT_FILENAME "/home/fractioneater/code/git/flicker3/tree.dot"
 // Print bytecode instructions immediately after compiling.
-#define DEBUG_PRINT_CODE 2
+#define DEBUG_PRINT_CODE 0
 // Print bytecode instructions as they run.
 #define DEBUG_TRACE_EXECUTION 2
 
@@ -66,5 +66,5 @@
 #define MAX_TYPE_PARAMETERS 16 // Makes sense to have this the same as MAX_PARAMETERS. Don't go over 26 (alphabet).
 #define TYPE_ARENA_RESERVE_SIZE 128
 
-// Unused stuff
+// VM/bytecode stuff
 #define MAX_CONSTANTS 0x7FFF
