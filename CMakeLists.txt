@@ -28,11 +28,13 @@ target_sources(flicker_lib
 	src/analyzer.cppm
 	src/analyzer-host.cppm
 	src/ast.cppm
+	src/bytecode-gen.cppm
 	src/core.fl.cppm
 	src/diagnostic.cppm
 	src/dot-printer.cppm
 	src/lexer.cppm
 	src/module.cppm
+	src/opcode.cppm
 	src/param.cppm
 	src/parser.cppm
 	src/type.cppm

@@ -12,10 +12,12 @@ export module module_;
 
 import analyzer;
 import analyzer_host;
+import bytecodegen;
 import core;
 import lexer;
 import parser;
 import type;
+import vm;
 
 import std;
 
@@ -108,6 +110,7 @@ struct Module {
   std::unique_ptr<Lexer> lexer {};
   std::unique_ptr<Parser> parser {};
   Analyzer analyzer; // Why isn't it a unique_ptr? Because there can only be one, and it's safe to initialize immediately.
+  CodeGenerator generator {};
 
   virtual bool run() = 0;
 
@@ -154,6 +157,17 @@ struct Module {
 
     if (print_errors(analyzer, *lexer, module_name, CompileStage::ANALYZER)) return false;
 
+    // BYTECODE GENERATION
+    generator.reset();
+    program->accept(generator);
+
+    if (print_errors(generator, *lexer, module_name, CompileStage::BYTECODE_GEN)) return false;
+
+    #if DEBUG_PRINT_CODE
+    if (DEBUG_PRINT_CODE >= debug_level)
+      generator.print_bytecode();
+    #endif
+
     status = MODULE_COMPILED;
     return true;
   }
@@ -167,7 +181,9 @@ struct StandardModule : Module {
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-    return true;
+
+    VirtualMachine vm {generator.get_bytecode()};
+    return vm.run();
   }
 
   StandardModule(AnalyzerHost& host, Analyzer& parent, const std::string& name_tmp, std::string src) : Module {host, parent}, name {name_tmp},
@@ -201,7 +217,9 @@ struct CoreModule : Module {
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-    return true;
+
+    VirtualMachine vm {generator.get_bytecode()};
+    return vm.run();
   }
 
   void compile() {
@@ -233,7 +251,10 @@ struct ReplModule : Module {
   explicit ReplModule(AnalyzerHost& host, Analyzer& parent) : Module {host, parent} {}
 
   private:
-  bool run() override { return true; }
+  bool run() override {
+    VirtualMachine vm {generator.get_bytecode()};
+    return vm.run();
+  }
 };
 
 export class ModuleLoader : public AnalyzerHost {
