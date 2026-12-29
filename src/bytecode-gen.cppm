@@ -63,6 +63,24 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
     write_variable_bytes(make_constant(value));
   }
 
+  std::size_t write_jump(std::uint8_t b) {
+    write_byte(b);
+    write_byte(0x0);
+    write_byte(0x0);
+    // The subtract two is because we want to return the offset of the first 0x0 byte.
+    return chunks_.top().code.size() - 2;
+  }
+
+  void patch_jump(std::size_t offset) {
+    const std::size_t jump {chunks_.top().code.size() - offset - 2};
+
+    if (jump > std::numeric_limits<std::uint16_t>::max())
+      diagnostics_.emplace_back("If statement body too large", Diagnostic::ERROR); // TODO: Where. TODO: Add context suggesting function.
+
+    chunks_.top().code[offset]     = 0xff & (jump >> 8);
+    chunks_.top().code[offset + 1] = 0xff & jump;
+  }
+
   [[nodiscard]] Object* heap_add(Obj obj) const {
     heap_.emplace_back(std::move(obj));
     return heap_.back().get();
@@ -100,14 +118,31 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   void visit_namespace_stmt(const Statements::Namespace& stmt) override {}  // TODO: Not implemented.
   void visit_import_stmt(const Statements::Import& stmt) override {}        // TODO: Not implemented.
   void visit_type_alias_stmt(const Statements::TypeAlias& stmt) override {} // TODO: Not implemented.
-  void visit_if_stmt(const Statements::If& stmt) override {}                // TODO: Not implemented.
-  void visit_while_stmt(const Statements::While& stmt) override {}          // TODO: Not implemented.
-  void visit_each_stmt(const Statements::Each& stmt) override {}            // TODO: Not implemented.
-  void visit_for_stmt(const Statements::For& stmt) override {}              // TODO: Not implemented.
-  void visit_break_stmt(const Statements::Break& stmt) override {}          // TODO: Not implemented.
-  void visit_continue_stmt(const Statements::Continue& stmt) override {}    // TODO: Not implemented.
-  void visit_return_stmt(const Statements::Return& stmt) override {}        // TODO: Not implemented.
-  void visit_pass_stmt(const Statements::Pass& stmt) override {}            // TODO: Not implemented.
+
+  void visit_if_stmt(const Statements::If& stmt) override {
+    stmt.condition->VISIT;
+
+    const std::size_t then_jump {write_jump(OP_JUMP_FALSY)};
+    write_pop();
+
+    stmt.then_body->VISIT;
+
+    const std::size_t else_jump {write_jump(OP_JUMP)};
+    patch_jump(then_jump);
+    write_pop();
+
+    stmt.else_body->VISIT;
+
+    patch_jump(else_jump);
+  }
+
+  void visit_while_stmt(const Statements::While& stmt) override {}       // TODO: Not implemented.
+  void visit_each_stmt(const Statements::Each& stmt) override {}         // TODO: Not implemented.
+  void visit_for_stmt(const Statements::For& stmt) override {}           // TODO: Not implemented.
+  void visit_break_stmt(const Statements::Break& stmt) override {}       // TODO: Not implemented.
+  void visit_continue_stmt(const Statements::Continue& stmt) override {} // TODO: Not implemented.
+  void visit_return_stmt(const Statements::Return& stmt) override {}     // TODO: Not implemented.
+  void visit_pass_stmt(const Statements::Pass& stmt) override {}         // TODO: Not implemented.
 
   // EXPRESSIONS
 

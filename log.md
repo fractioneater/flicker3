@@ -656,3 +656,7 @@ run:
 
 Behind the scenes, the string is being stored as an `Object` pointer inside a `uint64_t` (`Value`) in the VM's stack. The char is NaN-boxed. I've now got only
 three unused tags in the rightmost bits of `Value`. Let's see if I can use them (joke).
+
+## December 30, 2026
+
+Bytecode generation works for if statements now, and jump instructions are handled correctly in the VM. Should be easy to add loops next.

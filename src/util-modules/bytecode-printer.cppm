@@ -12,49 +12,57 @@ import value;
 
 import std;
 
-std::size_t simple_instruction(std::string_view name, const Chunk& chunk, std::size_t counter) {
+std::size_t simple_instruction(std::string_view name, const Chunk& chunk, std::size_t offset) {
   std::cout << name << '\n';
-  return counter + 1;
+  return offset + 1;
 }
 
-std::size_t constant_instruction(std::string_view name, const Chunk& chunk, std::size_t counter) {
-  const auto first {chunk.code[counter + 1]};
+std::size_t constant_instruction(std::string_view name, const Chunk& chunk, std::size_t offset) {
+  const auto first {chunk.code[offset + 1]};
   if ((first & 0x80) == 0) {
     std::cout << std::format("{:16s} {:4d} '{}'\n", name, first, value_to_string(chunk.constants[first]));
-    return counter + 2;
+    return offset + 2;
   }
-  const auto full {((first & 0x7f) << 8) | chunk.code[counter + 2]};
+  const auto full {((first & 0x7f) << 8) | chunk.code[offset + 2]};
   std::cout << std::format("{:16s} {:4d} '{}'\n", name, full, value_to_string(chunk.constants[full]));
-  return counter + 3;
+  return offset + 3;
 }
 
-std::size_t disassemble_instruction(const Chunk& chunk, std::size_t counter) {
-  std::cout << std::format("{:04d} | ", counter);
+std::size_t jump_instruction(std::string_view name, const Chunk& chunk, int sign, std::size_t offset) {
+  const std::uint16_t jump {static_cast<std::uint16_t>((chunk.code[offset + 1] << 8) | chunk.code[offset + 2])};
+  std::cout << std::format("{:16s} {:4d} -> {}\n", name, offset, offset + 3 + jump * sign);
+  return offset + 3;
+}
 
-  std::uint8_t instruction {chunk.code[counter]};
+std::size_t disassemble_instruction(const Chunk& chunk, std::size_t offset) {
+  std::cout << std::format("{:04d} | ", offset);
+
+  std::uint8_t instruction {chunk.code[offset]};
   switch (static_cast<OpCode>(instruction)) {
-    case OP_CONSTANT: return constant_instruction("CONSTANT", chunk, counter);
-    case OP_NIL: return simple_instruction("NIL", chunk, counter);
-    case OP_TRUE: return simple_instruction("TRUE", chunk, counter);
-    case OP_FALSE: return simple_instruction("FALSE", chunk, counter);
-    case OP_POP: return simple_instruction("POP", chunk, counter);
+    case OP_CONSTANT: return constant_instruction("CONSTANT", chunk, offset);
+    case OP_NIL: return simple_instruction("NIL", chunk, offset);
+    case OP_TRUE: return simple_instruction("TRUE", chunk, offset);
+    case OP_FALSE: return simple_instruction("FALSE", chunk, offset);
+    case OP_POP: return simple_instruction("POP", chunk, offset);
     case OP_DUP: break;
-    case OP_JUMP: break;
-    case OP_JUMP_FALSY: break;
-    case OP_JUMP_TRUTHY: break;
+    case OP_JUMP: return jump_instruction("JUMP", chunk, 1, offset);
+    case OP_JUMP_FALSY: return jump_instruction("JUMP_FALSY", chunk, 1, offset);
+    case OP_JUMP_TRUTHY: return jump_instruction("JUMP_TRUTHY", chunk, 1, offset);
+    case OP_LOOP: return jump_instruction("LOOP", chunk, -1, offset);
     case OP_ADD_DOUBLE: break;
     case OP_SUB_DOUBLE: break;
     case OP_MULT_DOUBLE: break;
     case OP_DIV_DOUBLE: break;
-    case OP_PRINT: return simple_instruction("PRINT", chunk, counter);
+    case OP_PRINT: return simple_instruction("PRINT", chunk, offset);
+    case OP_RETURN: return simple_instruction("RETURN", chunk, offset);
   }
 
   std::cout << "unknown opcode\n";
-  return counter + 1;
+  return offset + 1;
 }
 
 export void disassemble_and_print(const Chunk& chunk) {
   std::cout << "=== " << chunk.name << " ===\n";
-  for (std::size_t counter {0}; counter < chunk.code.size();)
-    counter = disassemble_instruction(chunk, counter);
+  for (std::size_t offset {0}; offset < chunk.code.size();)
+    offset = disassemble_instruction(chunk, offset);
 }

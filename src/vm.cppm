@@ -26,8 +26,20 @@ export class VirtualMachine {
   /* Current chunk being run. TODO LATER: Use CallFrame instead. */
   Chunk* current_ {};
 
+  // Helpers
+
+  static bool is_falsy(Value v) {
+    return is_nil(v) || (is_bool(v) && !as_bool(v));
+  }
+
+  // Shortcuts
+
   void push(Value value) {
     stack_.emplace_back(value);
+  }
+
+  [[nodiscard]] Value top() const {
+    return stack_.back();
   }
 
   [[nodiscard]] Value pop() {
@@ -43,13 +55,18 @@ export class VirtualMachine {
   }
 
   Value read_constant() {
-    const auto first {*++ip_};
+    const auto first {*ip_++};
     if ((first & 0x80) == 0) return current_->constants[first];
-    return current_->constants[((first & 0x7f) << 8) | *++ip_];
+    return current_->constants[((first & 0x7f) << 8) | *ip_++];
+  }
+
+  std::uint16_t read_short() {
+    ip_ += 2;
+    return (static_cast<std::uint16_t>(ip_[-2]) << 8) | static_cast<std::uint16_t>(ip_[-1]);
   }
 
   void execute() {
-    switch (static_cast<OpCode>(*ip_)) {
+    switch (static_cast<OpCode>(*ip_++)) {
       case OP_CONSTANT:
         push(read_constant());
         break;
@@ -68,46 +85,63 @@ export class VirtualMachine {
       case OP_DUP:
         push(stack_.back());
         break;
-      case OP_JUMP:
+      case OP_JUMP: {
+        const auto offset {read_short()};
+        ip_ += offset;
         break;
-      case OP_JUMP_FALSY:
+      }
+      case OP_JUMP_FALSY: {
+        const auto offset {read_short()};
+        if (is_falsy(top())) ip_ += offset;
         break;
-      case OP_JUMP_TRUTHY:
+      }
+      case OP_JUMP_TRUTHY: {
+        const auto offset {read_short()};
+        if (!is_falsy(top())) ip_ += offset;
         break;
+      }
+      case OP_LOOP: {
+        const auto offset {read_short()};
+        ip_ -= offset;
+        break;
+      }
       case OP_ADD_DOUBLE: {
-        const double b {as_number(stack_.back())};
-        stack_.pop_back();
-        const double a {as_number(stack_.back())};
-        stack_.pop_back();
-        stack_.push_back(number_val(a + b));
+        const double b {as_number(top())};
+        pop_unused();
+        const double a {as_number(top())};
+        pop_unused();
+        push(number_val(a + b));
         break;
       }
       case OP_SUB_DOUBLE: {
-        const double b {as_number(stack_.back())};
-        stack_.pop_back();
-        const double a {as_number(stack_.back())};
-        stack_.pop_back();
-        stack_.push_back(number_val(a - b));
+        const double b {as_number(top())};
+        pop_unused();
+        const double a {as_number(top())};
+        pop_unused();
+        push(number_val(a - b));
         break;
       }
       case OP_MULT_DOUBLE: {
-        const double b {as_number(stack_.back())};
-        stack_.pop_back();
-        const double a {as_number(stack_.back())};
-        stack_.pop_back();
-        stack_.push_back(number_val(a * b));
+        const double b {as_number(top())};
+        pop_unused();
+        const double a {as_number(top())};
+        pop_unused();
+        push(number_val(a * b));
         break;
       }
       case OP_DIV_DOUBLE: {
-        const double b {as_number(stack_.back())};
-        stack_.pop_back();
-        const double a {as_number(stack_.back())};
-        stack_.pop_back();
-        stack_.push_back(number_val(a / b));
+        const double b {as_number(top())};
+        pop_unused();
+        const double a {as_number(top())};
+        pop_unused();
+        push(number_val(a / b));
         break;
       }
       case OP_PRINT:
         std::cout << value_to_string(stack_.back()) << '\n';
+        break;
+      case OP_RETURN:
+        break;
     }
   }
 
@@ -118,7 +152,6 @@ export class VirtualMachine {
     const auto* end {chunk.code.data() + chunk.code.size()};
     while (ip_ != end) {
       execute();
-      ++ip_;
     }
 
     return true;
