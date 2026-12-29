@@ -30,6 +30,8 @@ target_sources(flicker_lib
 
 	src/util-modules/analyzer-host.cppm
 	src/util-modules/ast.cppm
+	src/util-modules/bytecode-chunk.cppm
+	src/util-modules/bytecode-printer.cppm
 	src/util-modules/core.fl.cppm
 	src/util-modules/diagnostic.cppm
 	src/util-modules/dot-printer.cppm

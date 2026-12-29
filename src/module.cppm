@@ -110,12 +110,12 @@ struct Module {
   std::unique_ptr<Lexer> lexer {};
   std::unique_ptr<Parser> parser {};
   Analyzer analyzer; // Why isn't it a unique_ptr? Because there can only be one, and it's safe to initialize immediately.
-  CodeGenerator generator {};
+  CodeGenerator generator;
 
   virtual bool run() = 0;
 
-  explicit Module(AnalyzerHost& host) : analyzer {host} {}
-  explicit Module(AnalyzerHost& host, Analyzer& parent) : analyzer {host, parent} {}
+  explicit Module(AnalyzerHost& host) : analyzer {host}, generator {false} {}
+  explicit Module(AnalyzerHost& host, Analyzer& parent, bool is_repl = false) : analyzer {host, parent}, generator {is_repl} {}
 
   virtual ~Module() = default;
 
@@ -182,7 +182,7 @@ struct StandardModule : Module {
   bool run() override {
     if (status != MODULE_COMPILED) return false;
 
-    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
+    VirtualMachine vm {generator.move_main_chunk()};
     return vm.run();
   }
 
@@ -218,7 +218,7 @@ struct CoreModule : Module {
   bool run() override {
     if (status != MODULE_COMPILED) return false;
 
-    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
+    VirtualMachine vm {generator.move_main_chunk()};
     return vm.run();
   }
 
@@ -248,11 +248,11 @@ struct ReplModule : Module {
     return run();
   }
 
-  explicit ReplModule(AnalyzerHost& host, Analyzer& parent) : Module {host, parent} {}
+  explicit ReplModule(AnalyzerHost& host, Analyzer& parent) : Module {host, parent, true} {}
 
   private:
   bool run() override {
-    VirtualMachine vm {generator.get_bytecode(), generator.move_constants()};
+    VirtualMachine vm {generator.move_main_chunk()};
     return vm.run();
   }
 };

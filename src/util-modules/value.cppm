@@ -46,3 +46,20 @@ export constexpr Value nil_val()                 { return NIL_VAL; }
 export constexpr Value number_val(double number) { return std::bit_cast<Value>(number); }
 export constexpr Value obj_val(const void* obj)  { return SIGN_BIT | QNAN | reinterpret_cast<std::uintptr_t>(obj); }
 // @formatter:on
+
+export std::string number_to_string(double value) {
+  if (std::isnan(value)) return "NaN";
+  if (std::isinf(value)) {
+    if (value > 0.0) return "infinity";
+    return "-infinity";
+  }
+
+  return std::format("{:.14g}", value);
+}
+
+export std::string value_to_string(Value v) {
+  if (is_bool(v)) return as_bool(v) ? "true" : "false";
+  if (is_nil(v)) return "nil";
+  if (is_number(v)) return number_to_string(as_number(v));
+  return "invalid";
+}

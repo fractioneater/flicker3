@@ -9,38 +9,18 @@ module;
 
 export module vm;
 
+import chunk;
 import opcode;
 import value;
 
 import std;
 
-std::string number_to_string(double value) {
-  if (std::isnan(value)) return "NaN";
-  if (std::isinf(value)) {
-    if (value > 0.0) return "infinity";
-    return "-infinity";
-  }
-
-  return std::format("{:.14g}", value);
-}
-
-std::string value_to_string(Value v) {
-  if (is_bool(v)) return as_bool(v) ? "true" : "false";
-  if (is_nil(v)) return "nil";
-  if (is_number(v)) return number_to_string(as_number(v));
-  return "invalid";
-}
-
 export class VirtualMachine {
-  // Later: move to call frame
-  /* All bytecode instructions. */
-  std::vector<std::uint8_t> instructions_ {};
+  Chunk main_chunk_;
   /* Instruction pointer. The current bytecode instruction being read. */
   std::uint8_t* ip_ {};
   /* The runtime's values; only the top should be accessed generally. */
   std::vector<Value> stack_ {};
-  /* TODO */
-  std::vector<Value> constants_ {};
 
   void push(Value value) {
     stack_.emplace_back(value);
@@ -60,8 +40,8 @@ export class VirtualMachine {
 
   Value read_constant() {
     const auto first {*++ip_};
-    if ((first & 0x80) == 0) return constants_[first];
-    return constants_[((first & 0x7f) << 8) | *++ip_];
+    if ((first & 0x80) == 0) return main_chunk_.constants[first];
+    return main_chunk_.constants[((first & 0x7f) << 8) | *++ip_];
   }
 
   void execute() {
@@ -128,11 +108,10 @@ export class VirtualMachine {
   }
 
   public:
-  VirtualMachine(std::vector<std::uint8_t> bytecode, std::vector<Value> constants) : instructions_ {std::move(bytecode)},
-    ip_ {instructions_.data()}, constants_ {std::move(constants)} {}
+  explicit VirtualMachine(Chunk&& main) : main_chunk_ {std::move(main)}, ip_ {main_chunk_.code.data()} {}
 
   bool run() {
-    const auto* end {instructions_.data() + instructions_.size()};
+    const auto* end {main_chunk_.code.data() + main_chunk_.code.size()};
     while (ip_ != end) {
       execute();
       ++ip_;

@@ -10,6 +10,8 @@ module;
 export module bytecodegen;
 
 import ast;
+import bytecodeprinter;
+import chunk;
 import diagnostic;
 import lexer;
 import opcode;
@@ -21,17 +23,19 @@ import std;
 #define VISIT accept(*this)
 
 export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
-  std::vector<std::uint8_t> result_ {};
-  std::vector<Value> constants_ {};
   std::vector<Diagnostic> diagnostics_ {};
+  Chunk main_chunk_ {"main"}; // TODO: Use module name.
+  Chunk* current_chunk_ {&main_chunk_};
+
+  bool is_repl_ {};
 
   // Shortcut functions
 
-  void write_pop() { result_.emplace_back(OP_POP); }
+  void write_byte(std::uint8_t b) const { current_chunk_->write(b); }
 
-  void write_byte(std::uint8_t b) { result_.emplace_back(b); }
+  void write_pop() const { write_byte(OP_POP); }
 
-  void write_variable_bytes(int arg) {
+  void write_variable_bytes(int arg) const {
     if (arg < 0x80) {
       write_byte(arg);
     } else {
@@ -41,13 +45,12 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   }
 
   int make_constant(Value value) {
-    if (constants_.size() == MAX_CONSTANTS) {
-      diagnostics_.emplace_back("Too many constants", Diagnostic::ERROR);
+    try {
+      return current_chunk_->add_constant(value);
+    } catch (TooManyConstantsError& _) {
+      diagnostics_.emplace_back(std::format("Function cannot have more than {} constants", MAX_CONSTANTS), Diagnostic::ERROR); // TODO: Where?
       return 0;
     }
-
-    constants_.emplace_back(value);
-    return static_cast<int>(constants_.size()) - 1;
   }
 
   void write_constant(Value value) {
@@ -58,8 +61,9 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   // STATEMENTS
 
   void visit_program_stmt(const Statements::Program& stmt) override {
-    // TODO: Create call frame (later)?
     for (const auto& item : stmt.items) item->VISIT;
+    if (is_repl_ && !stmt.items.empty() && std::dynamic_pointer_cast<Statements::Expression>(stmt.items.back()))
+      main_chunk_.pop_last_instruction();
   }
 
   void visit_block_stmt(const Statements::Block& stmt) override {
@@ -122,18 +126,16 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   }
 
   public:
-  const std::vector<std::uint8_t>& get_bytecode() { return result_; }
+  explicit CodeGenerator(bool is_repl) : is_repl_ {is_repl} {}
 
-  void print_bytecode() const {
-    for (const auto instruction : result_) {
-      // TODO: This is a very temporary thing, if you get what I mean.
-      std::cout << std::to_string(instruction) << '\n';
-    }
+  Chunk&& move_main_chunk() { return std::move(main_chunk_); }
+
+  void print_bytecode() const { disassemble_and_print(main_chunk_); }
+
+  void reset() {
+    main_chunk_ = Chunk {"main"}; // TODO: Name, same as above.
+    current_chunk_ = &main_chunk_;
   }
-
-  std::vector<Value>&& move_constants() { return std::move(constants_); }
-
-  void reset() { result_.clear(); }
 
   [[nodiscard]] const std::vector<Diagnostic>& get_diagnostics() const { return diagnostics_; }
 
