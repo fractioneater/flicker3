@@ -138,8 +138,6 @@ I've done three things:
 2. Fixed broken logic in `Parser::expect()` which broke parentheses, and would've broken much more if I had anything more for it to break.
 3. Made an honestly pretty pointless progress tracker (oh, and by the way, colors are now RGB instead of from the 256 options).
 
-![Screenshot From 2026-03-20 20-47-07.png](static/error-progress-display.png)
-
 ## March 22, 2026
 
 The lexer parser numbers now. I'm now fully satisfied with it. I don't know if I'll ever say the same about the parser, VM, or anything...
