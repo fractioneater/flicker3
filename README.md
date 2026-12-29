@@ -154,6 +154,7 @@ For a more detailed log of what's happening, check out `log.md`. This file, writ
 a memoir in case he ever needs to create a presentation on this project...
 
 And, if neither of those options satisfy you:  
-At the moment, he's working on small chunks of the **bytecode generator** and the **interpreter/virtual machine**.
-This is how code goes from the AST to byte instructions and eventually, output.  
-He's also still working on the analyzer. There's a lot that needs to be done: core library classes, return checking, and, well, go read the TODOs in `analyzer.cppm` yourself.
+At the moment, he's working on small chunks of the **bytecode generator** and the **interpreter/virtual machine**. This is how code goes from the AST to byte
+instructions and eventually, output.  
+He's also still working on the analyzer. There's a lot that needs to be done: core library classes, return checking, and, well, go read the TODOs in
+`analyzer.cppm` yourself.

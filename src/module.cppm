@@ -105,7 +105,11 @@ bool print_errors(const T& component, const Lexer& lexer, std::string_view modul
 export enum ModuleStatus { MODULE_CREATED, MODULE_COMPILED, MODULE_COMPILE_ERROR, MODULE_RUNTIME_ERROR };
 
 struct Module {
+  const std::string name {};
+
   ModuleStatus status {MODULE_CREATED};
+
+  VirtualMachine vm {}; // The VM must be present during bytecode generation and outlive everything else.
 
   std::unique_ptr<Lexer> lexer {};
   std::unique_ptr<Parser> parser {};
@@ -114,20 +118,22 @@ struct Module {
 
   virtual bool run() = 0;
 
-  explicit Module(AnalyzerHost& host) : analyzer {host}, generator {false} {}
-  explicit Module(AnalyzerHost& host, Analyzer& parent, bool is_repl = false) : analyzer {host, parent}, generator {is_repl} {}
+  explicit Module(AnalyzerHost& host, const std::string& name) : name {name}, analyzer {host}, generator {name, vm.heap_ref(), false} {}
+
+  explicit Module(AnalyzerHost& host, const std::string& name, Analyzer& parent, bool is_repl = false) : name {name}, analyzer {host, parent},
+    generator {name, vm.heap_ref(), is_repl} {}
 
   virtual ~Module() = default;
 
   protected:
-  bool compile(std::string_view module_name, std::string src, int debug_level = 1) {
+  bool compile(std::string src, int debug_level = 1) {
     status = MODULE_COMPILE_ERROR;
 
     // LEXING
     lexer = std::make_unique<Lexer>(std::move(src));
     lexer->scan_all();
 
-    if (print_errors(*lexer, *lexer, module_name, CompileStage::LEXER)) return false;
+    if (print_errors(*lexer, *lexer, name, CompileStage::LEXER)) return false;
 
     #if DEBUG_PRINT_TOKENS
     if (DEBUG_PRINT_TOKENS >= debug_level)
@@ -139,7 +145,7 @@ struct Module {
 
     const auto program {parser->parse()};
 
-    if (print_errors(*parser, *lexer, module_name, CompileStage::PARSER)) return false;
+    if (print_errors(*parser, *lexer, name, CompileStage::PARSER)) return false;
 
     #if DEBUG_PRINT_DOT == 1
     if (DEBUG_PRINT_DOT >= debug_level) {
@@ -155,13 +161,12 @@ struct Module {
     // ANALYSIS
     program->accept(analyzer);
 
-    if (print_errors(analyzer, *lexer, module_name, CompileStage::ANALYZER)) return false;
+    if (print_errors(analyzer, *lexer, name, CompileStage::ANALYZER)) return false;
 
     // BYTECODE GENERATION
-    generator.reset();
     program->accept(generator);
 
-    if (print_errors(generator, *lexer, module_name, CompileStage::BYTECODE_GEN)) return false;
+    if (print_errors(generator, *lexer, name, CompileStage::BYTECODE_GEN)) return false;
 
     #if DEBUG_PRINT_CODE
     if (DEBUG_PRINT_CODE >= debug_level)
@@ -174,23 +179,19 @@ struct Module {
 };
 
 struct StandardModule : Module {
-  std::string name {};
   std::string src {}; // Do not attempt to use. The value is moved out as soon as it is placed in here.
 
   SymbolTable exports {};
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-
-    VirtualMachine vm {generator.move_main_chunk()};
-    return vm.run();
+    return vm.run(generator.move_main_chunk());
   }
 
-  StandardModule(AnalyzerHost& host, Analyzer& parent, const std::string& name_tmp, std::string src) : Module {host, parent}, name {name_tmp},
-    src {std::move(src)} {}
+  StandardModule(AnalyzerHost& host, Analyzer& parent, const std::string& name, std::string src) : Module {host, name, parent}, src {std::move(src)} {}
 
   void compile() {
-    Module::compile(name, std::move(src));
+    Module::compile(std::move(src));
     if (status != MODULE_COMPILED) return;
     const auto& [o, t, n] {analyzer.global_scope().locals};
     for (const auto& [object_name, symbol] : o)
@@ -211,19 +212,17 @@ struct StandardModule : Module {
  * - It remembers its types for other modules to use.
  */
 struct CoreModule : Module {
-  static constexpr std::string_view CORE_NAME {"core"};
+  static constexpr std::string CORE_NAME {"core"};
 
   CoreTypes types {};
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-
-    VirtualMachine vm {generator.move_main_chunk()};
-    return vm.run();
+    return vm.run(generator.move_main_chunk());
   }
 
   void compile() {
-    Module::compile(CORE_NAME, std::string {Core::SRC}, 2);
+    Module::compile(std::string {Core::SRC}, 2);
     if (status != MODULE_COMPILED) {
       std::cerr << "This is a core library compilation error—it's not your fault. Submit an issue on Codeberg or communicate this to me however possible." <<
         std::endl;
@@ -232,28 +231,27 @@ struct CoreModule : Module {
     }
   }
 
-  explicit CoreModule(AnalyzerHost& host) : Module {host} {}
+  explicit CoreModule(AnalyzerHost& host) : Module {host, CORE_NAME} {}
 };
 
 // The idea of this is weird, but a ReplModule could potentially be loaded into a StandardModule to make an integrated debugger. Maybe.
 struct ReplModule : Module {
-  static constexpr std::string_view REPL_NAME {"input"};
+  static constexpr std::string REPL_NAME {"input"};
 
   bool run_line(const std::string& line) {
     analyzer.clear_diagnostics();
 
-    const bool success {compile(REPL_NAME, line)};
+    const bool success {compile(line)};
     if (!success) return false;
 
     return run();
   }
 
-  explicit ReplModule(AnalyzerHost& host, Analyzer& parent) : Module {host, parent, true} {}
+  explicit ReplModule(AnalyzerHost& host, Analyzer& parent) : Module {host, REPL_NAME, parent, true} {}
 
   private:
   bool run() override {
-    VirtualMachine vm {generator.move_main_chunk()};
-    return vm.run();
+    return vm.run(generator.move_main_chunk());
   }
 };
 

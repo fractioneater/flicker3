@@ -36,9 +36,11 @@ target_sources(flicker_lib
 	src/util-modules/diagnostic.cppm
 	src/util-modules/dot-printer.cppm
 	src/util-modules/linenoise-wrapper.cppm
+	src/util-modules/object.cppm
 	src/util-modules/opcode.cppm
 	src/util-modules/param.cppm
 	src/util-modules/type.cppm
+	src/util-modules/value-representation.cppm
 	src/util-modules/value.cppm
 )
 
@@ -80,7 +82,11 @@ target_link_libraries(test_parser GTest::gtest_main flicker_lib)
 add_executable(test_type test/type-test.cpp)
 target_link_libraries(test_type GTest::gtest_main flicker_lib)
 
+add_executable(test_value test/value-test.cpp)
+target_link_libraries(test_value GTest::gtest_main flicker_lib)
+
 include(GoogleTest)
 gtest_discover_tests(test_lexer)
 gtest_discover_tests(test_parser)
 gtest_discover_tests(test_type)
+gtest_discover_tests(test_value)

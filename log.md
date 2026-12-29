@@ -645,3 +645,16 @@ export enum OpCode {
 There are really only three things that work right now: `print true`, `print false`, and `print nil`. It should feel satisfying that those make it past the
 entire compilation and runtime process, but it doesn't. What's really satisfying is the fact that as I type, snow is covering the ground for the first time this
 winter.
+
+## December 28 and 29, 2026
+
+The bytecode generator is coming along. I suppose right now it's the surrounding interface that's growing more than the generator itself, but these lines now
+run:
+
+```
+~ > print "Hello, Bagel!" # Finally!
+~ > print 'a'
+```
+
+Behind the scenes, the string is being stored as an `Object` pointer inside a `uint64_t` (`Value`) in the VM's stack. The char is NaN-boxed. I've now got only
+three unused tags in the rightmost bits of `Value`. Let's see if I can use them (joke).

@@ -10,17 +10,21 @@ module;
 export module vm;
 
 import chunk;
+import object;
 import opcode;
 import value;
 
 import std;
 
 export class VirtualMachine {
-  Chunk main_chunk_;
   /* Instruction pointer. The current bytecode instruction being read. */
   std::uint8_t* ip_ {};
   /* The runtime's values; only the top should be accessed generally. */
   std::vector<Value> stack_ {};
+  /* Allocated memory for objects. */
+  std::vector<Obj> heap_ {};
+  /* Current chunk being run. TODO LATER: Use CallFrame instead. */
+  Chunk* current_ {};
 
   void push(Value value) {
     stack_.emplace_back(value);
@@ -40,8 +44,8 @@ export class VirtualMachine {
 
   Value read_constant() {
     const auto first {*++ip_};
-    if ((first & 0x80) == 0) return main_chunk_.constants[first];
-    return main_chunk_.constants[((first & 0x7f) << 8) | *++ip_];
+    if ((first & 0x80) == 0) return current_->constants[first];
+    return current_->constants[((first & 0x7f) << 8) | *++ip_];
   }
 
   void execute() {
@@ -108,10 +112,10 @@ export class VirtualMachine {
   }
 
   public:
-  explicit VirtualMachine(Chunk&& main) : main_chunk_ {std::move(main)}, ip_ {main_chunk_.code.data()} {}
-
-  bool run() {
-    const auto* end {main_chunk_.code.data() + main_chunk_.code.size()};
+  bool run(Chunk chunk) {
+    current_ = &chunk;
+    ip_      = chunk.code.data();
+    const auto* end {chunk.code.data() + chunk.code.size()};
     while (ip_ != end) {
       execute();
       ++ip_;
@@ -119,4 +123,6 @@ export class VirtualMachine {
 
     return true;
   }
+
+  std::vector<Obj>& heap_ref() { return heap_; }
 };

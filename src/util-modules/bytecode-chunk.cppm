@@ -10,7 +10,7 @@ module;
 export module chunk;
 
 import opcode;
-import value;
+import value_representation;
 
 import std;
 

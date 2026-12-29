@@ -54,6 +54,7 @@ std::size_t disassemble_instruction(const Chunk& chunk, std::size_t counter) {
 }
 
 export void disassemble_and_print(const Chunk& chunk) {
+  std::cout << "=== " << chunk.name << " ===\n";
   for (std::size_t counter {0}; counter < chunk.code.size();)
     counter = disassemble_instruction(chunk, counter);
 }

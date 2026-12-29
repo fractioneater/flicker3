@@ -5,6 +5,8 @@
  */
 
 module;
+#include <utility>
+
 #include "common.h"
 
 export module bytecodegen;
@@ -19,23 +21,26 @@ import type;
 import value;
 
 import std;
+import object;
 
 #define VISIT accept(*this)
 
 export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
-  std::vector<Diagnostic> diagnostics_ {};
-  Chunk main_chunk_ {"main"}; // TODO: Use module name.
-  Chunk* current_chunk_ {&main_chunk_};
-
+  const std::string name_ {};
   bool is_repl_ {};
+
+  /* From the VM, allocated objects. */
+  std::vector<Obj>& heap_;
+  std::stack<Chunk> chunks_ {};
+  std::vector<Diagnostic> diagnostics_ {};
 
   // Shortcut functions
 
-  void write_byte(std::uint8_t b) const { current_chunk_->write(b); }
+  void write_byte(std::uint8_t b) { chunks_.top().write(b); }
 
-  void write_pop() const { write_byte(OP_POP); }
+  void write_pop() { write_byte(OP_POP); }
 
-  void write_variable_bytes(int arg) const {
+  void write_variable_bytes(int arg) {
     if (arg < 0x80) {
       write_byte(arg);
     } else {
@@ -46,7 +51,7 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
 
   int make_constant(Value value) {
     try {
-      return current_chunk_->add_constant(value);
+      return chunks_.top().add_constant(value);
     } catch (TooManyConstantsError& _) {
       diagnostics_.emplace_back(std::format("Function cannot have more than {} constants", MAX_CONSTANTS), Diagnostic::ERROR); // TODO: Where?
       return 0;
@@ -58,12 +63,25 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
     write_variable_bytes(make_constant(value));
   }
 
+  [[nodiscard]] Object* heap_add(Obj obj) const {
+    heap_.emplace_back(std::move(obj));
+    return heap_.back().get();
+  }
+
   // STATEMENTS
 
   void visit_program_stmt(const Statements::Program& stmt) override {
+    chunks_ = {};
+    chunks_.emplace(name_);
     for (const auto& item : stmt.items) item->VISIT;
     if (is_repl_ && !stmt.items.empty() && std::dynamic_pointer_cast<Statements::Expression>(stmt.items.back()))
-      main_chunk_.pop_last_instruction();
+      chunks_.top().pop_last_instruction();
+
+    // What it'll be eventually:
+    // const Object* program {heap_add(new_function(chunks_.top()))};
+    // chunks_.pop();
+    // write_constant(obj_val(program));
+    // write_byte(something to call);
   }
 
   void visit_block_stmt(const Statements::Block& stmt) override {
@@ -113,8 +131,11 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   void visit_number_expr(const Expressions::Number& expr) override { write_constant(number_val(expr.value)); }
   void visit_boolean_expr(const Expressions::Boolean& expr) override { write_byte(expr.value ? OP_TRUE : OP_FALSE); }
   void visit_nil_expr(const Expressions::Nil& expr) override { write_byte(OP_NIL); }
-  void visit_char_expr(const Expressions::Char& expr) override {}     // TODO: Not implemented.
-  void visit_string_expr(const Expressions::String& expr) override {} // TODO: Not implemented.
+  void visit_char_expr(const Expressions::Char& expr) override { write_constant(char_val(expr.value)); }
+  void visit_string_expr(const Expressions::String& expr) override {
+    Object* obj {heap_add(new_string(expr.value))};
+    write_constant(obj_val(obj));
+  }
 
   void visit_variable_expr(const Expressions::Variable& expr) override {} // TODO: Not implemented.
   void visit_this_expr(const Expressions::This& expr) override {}         // TODO: Not implemented.
@@ -126,16 +147,11 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   }
 
   public:
-  explicit CodeGenerator(bool is_repl) : is_repl_ {is_repl} {}
+  explicit CodeGenerator(std::string module_name, std::vector<Obj>& heap, bool is_repl) : name_ {std::move(module_name)}, is_repl_ {is_repl}, heap_ {heap} {}
 
-  Chunk&& move_main_chunk() { return std::move(main_chunk_); }
-
-  void print_bytecode() const { disassemble_and_print(main_chunk_); }
-
-  void reset() {
-    main_chunk_ = Chunk {"main"}; // TODO: Name, same as above.
-    current_chunk_ = &main_chunk_;
-  }
+  // TODO: Both of these functions will need to change.
+  Chunk move_main_chunk() { return std::move(chunks_.top()); }
+  void print_bytecode() const { disassemble_and_print(chunks_.top()); }
 
   [[nodiscard]] const std::vector<Diagnostic>& get_diagnostics() const { return diagnostics_; }
 
