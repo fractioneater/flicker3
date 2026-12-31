@@ -9,6 +9,7 @@ module;
 
 export module vm;
 
+import bytecodeprinter;
 import chunk;
 import object;
 import opcode;
@@ -30,6 +31,18 @@ export class VirtualMachine {
 
   static bool is_falsy(Value v) {
     return is_nil(v) || (is_bool(v) && !as_bool(v));
+  }
+
+  void print_stack() const {
+    #if PRINT_COLORS
+    std::cout << EXECUTION_STACK_COLOR;
+    #endif
+    for (const auto& value : stack_)
+      std::cout << "[ " << value_to_string(value) << " ]";
+    std::cout << '\n';
+    #if PRINT_COLORS
+    std::cout << CLEAR_FORMAT;
+    #endif
   }
 
   // Shortcuts
@@ -151,6 +164,12 @@ export class VirtualMachine {
     ip_      = chunk.code.data();
     const auto* end {chunk.code.data() + chunk.code.size()};
     while (ip_ != end) {
+      #if DEBUG_TRACE_EXECUTION // TODO: Handle levels (1 and 2)
+      std::cout << "     ";
+      print_stack();
+      disassemble_instruction(*current_, ip_ - chunk.code.data());
+      #endif
+
       execute();
     }
 
@@ -158,4 +177,9 @@ export class VirtualMachine {
   }
 
   std::vector<Obj>& heap_ref() { return heap_; }
+
+  std::optional<Value> pop_result() {
+    if (stack_.empty()) return std::nullopt;
+    return pop();
+  }
 };

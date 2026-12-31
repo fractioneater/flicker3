@@ -17,6 +17,7 @@ import lexer;
 import linenoisewrapper;
 import parser;
 import type;
+import value;
 import vm;
 
 import std;
@@ -394,11 +395,13 @@ export class ModuleLoader : public AnalyzerHost {
 
   void send_repl_line(const std::string& line) const {
     if (repl_->run_line(line)) {
-      #if PRINT_COLORS
-      std::cout << RESULT_COLOR << "= > " << CLEAR_FORMAT << '\n';
-      #else
-      std::cout << "= > \n";
-      #endif
+      if (const auto result {repl_->vm.pop_result()}) {
+        #if PRINT_COLORS
+        std::cout << RESULT_COLOR << "= > " << CLEAR_FORMAT << value_to_string(*result) << '\n';
+        #else
+        std::cout << "= > " << value_to_string(*result) << '\n';
+        #endif
+      }
     }
   }
 };

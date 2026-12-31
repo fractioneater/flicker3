@@ -4,6 +4,9 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
+module;
+#include "common.h"
+
 export module bytecodeprinter;
 
 import chunk;
@@ -13,28 +16,31 @@ import value;
 import std;
 
 std::size_t simple_instruction(std::string_view name, const Chunk& chunk, std::size_t offset) {
-  std::cout << name << '\n';
+  std::cout << BOLD << name << CLEAR_FORMAT << '\n';
   return offset + 1;
 }
 
 std::size_t constant_instruction(std::string_view name, const Chunk& chunk, std::size_t offset) {
   const auto first {chunk.code[offset + 1]};
   if ((first & 0x80) == 0) {
-    std::cout << std::format("{:16s} {:4d} '{}'\n", name, first, value_to_string(chunk.constants[first]));
+    std::cout << std::format("{}{:16s}{} {:4d} '{}'\n", BOLD, name, UNBOLD, first, value_to_string(chunk.constants[first])) << CLEAR_FORMAT;
     return offset + 2;
   }
   const auto full {((first & 0x7f) << 8) | chunk.code[offset + 2]};
-  std::cout << std::format("{:16s} {:4d} '{}'\n", name, full, value_to_string(chunk.constants[full]));
+  std::cout << std::format("{}{:16s}{} {:4d} '{}'\n", BOLD, name, UNBOLD, full, value_to_string(chunk.constants[full])) << CLEAR_FORMAT;
   return offset + 3;
 }
 
 std::size_t jump_instruction(std::string_view name, const Chunk& chunk, int sign, std::size_t offset) {
   const std::uint16_t jump {static_cast<std::uint16_t>((chunk.code[offset + 1] << 8) | chunk.code[offset + 2])};
-  std::cout << std::format("{:16s} {:4d} -> {}\n", name, offset, offset + 3 + jump * sign);
+  std::cout << std::format("{}{:16s}{} {:4d} -> {}\n", BOLD, name, UNBOLD, offset, offset + 3 + jump * sign) << CLEAR_FORMAT;
   return offset + 3;
 }
 
-std::size_t disassemble_instruction(const Chunk& chunk, std::size_t offset) {
+export std::size_t disassemble_instruction(const Chunk& chunk, std::size_t offset) {
+  #if PRINT_COLORS
+  std::cout << BYTECODE_PRINT_COLOR;
+  #endif
   std::cout << std::format("{:04d} | ", offset);
 
   std::uint8_t instruction {chunk.code[offset]};

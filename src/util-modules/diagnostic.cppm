@@ -111,7 +111,7 @@ export class Diagnostic {
       #if PRINT_COLORS
       std::cout << "        " << std::string(col_ - 1, ' ') << POINTER_COLOR << BOLD << '^' << CLEAR_FORMAT << '\n';
       #else
-      std::cout << "        " << std::string(col - 1, ' ') << "^\n";
+      std::cout << "        " << std::string(col_ - 1, ' ') << "^\n";
       #endif
     } else {
       // No line or column.

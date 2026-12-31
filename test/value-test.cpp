@@ -111,3 +111,20 @@ TEST(Value, CharacterConstantPrintsInVm) {
   EXPECT_TRUE(vm.run(std::move(chunk)));
   EXPECT_EQ(testing::internal::GetCapturedStdout(), "x\n");
 }
+
+TEST(Value, VmResultIsPopped) {
+  VirtualMachine vm;
+  EXPECT_FALSE(vm.pop_result().has_value());
+
+  Chunk chunk {"test"};
+  chunk.write(OP_TRUE);
+  EXPECT_TRUE(vm.run(std::move(chunk)));
+  const auto result {vm.pop_result()};
+  ASSERT_TRUE(result.has_value());
+  EXPECT_EQ(value_to_string(*result), "true");
+  EXPECT_FALSE(vm.pop_result().has_value());
+
+  Chunk empty {"empty"};
+  EXPECT_TRUE(vm.run(std::move(empty)));
+  EXPECT_FALSE(vm.pop_result().has_value());
+}
