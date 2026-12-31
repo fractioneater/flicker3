@@ -71,11 +71,22 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
     return chunks_.top().code.size() - 2;
   }
 
+  void write_loop(std::size_t loop_start) {
+    write_byte(OP_LOOP);
+
+    const std::size_t offset {chunks_.top().code.size() - loop_start + 2};
+    if (offset > std::numeric_limits<std::uint16_t>::max())
+      diagnostics_.emplace_back("Jump is too large", Diagnostic::ERROR); // TODO: Same as in patch_jump.
+
+    write_byte((offset >> 8) & 0xff);
+    write_byte(offset & 0xff);
+  }
+
   void patch_jump(std::size_t offset) {
     const std::size_t jump {chunks_.top().code.size() - offset - 2};
 
     if (jump > std::numeric_limits<std::uint16_t>::max())
-      diagnostics_.emplace_back("If statement body too large", Diagnostic::ERROR); // TODO: Where. TODO: Add context suggesting function.
+      diagnostics_.emplace_back("Jump is too large", Diagnostic::ERROR); // TODO: Where. TODO: Add context suggesting function.
 
     chunks_.top().code[offset]     = 0xff & (jump >> 8);
     chunks_.top().code[offset + 1] = 0xff & jump;
@@ -124,25 +135,99 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
 
     const std::size_t then_jump {write_jump(OP_JUMP_FALSY)};
     write_pop();
-
     stmt.then_body->VISIT;
 
     const std::size_t else_jump {write_jump(OP_JUMP)};
     patch_jump(then_jump);
-    write_pop();
 
+    write_pop();
     stmt.else_body->VISIT;
 
     patch_jump(else_jump);
   }
 
-  void visit_while_stmt(const Statements::While& stmt) override {}       // TODO: Not implemented.
-  void visit_each_stmt(const Statements::Each& stmt) override {}         // TODO: Not implemented.
-  void visit_for_stmt(const Statements::For& stmt) override {}           // TODO: Not implemented.
+  void visit_while_stmt(const Statements::While& stmt) override {
+    // TODO NEXT: add around
+
+    // Store start offset and length so we can recreate the condition as a workaround to make while-else viable.
+    // It's done as a 'do-while' to avoid evaluating the condition twice, so the condition needs to be duplicated.
+    const auto condition_start {chunks_.top().code.size()};
+    stmt.condition->VISIT;
+    const auto condition_end {chunks_.top().code.size()};
+
+    const std::size_t loop_jump {write_jump(OP_JUMP_FALSY)};
+    write_pop();
+    const std::size_t loop_start {chunks_.top().code.size()};
+    // TODO: Scope for loop and else bodies.
+    stmt.loop_body->VISIT;
+
+    // Copy condition over.
+    for (auto b {condition_start}; b < condition_end; ++b)
+      write_byte(chunks_.top().code[b]);
+
+    const std::size_t finish_jump {write_jump(OP_JUMP_FALSY)};
+    write_pop();
+    write_loop(loop_start);
+
+    patch_jump(loop_jump);
+    write_pop();
+    stmt.else_body->VISIT;
+
+    // To avoid double pop.
+    const std::size_t pop_jump {write_jump(OP_JUMP)};
+
+    patch_jump(finish_jump);
+    write_pop();
+    patch_jump(pop_jump);
+  }
+
+  void visit_each_stmt(const Statements::Each& stmt) override {} // TODO: Not implemented.
+
+  void visit_for_stmt(const Statements::For& stmt) override {
+    // TODO: Initialize new scope later.
+    // TODO NEXT: Around
+
+    // TODO: If begin is a declaration, make sure the value ends up on the stack.
+    stmt.begin->VISIT;
+    // It really is just a while loop other than this.
+
+    const auto condition_start {chunks_.top().code.size()};
+    stmt.condition->VISIT;
+    const auto condition_end {chunks_.top().code.size()};
+
+    const std::size_t loop_jump {write_jump(OP_JUMP_FALSY)};
+    write_pop();
+    const std::size_t loop_start {chunks_.top().code.size()};
+    // TODO: Scope for loop and else bodies.
+    stmt.loop_body->VISIT;
+    stmt.end->VISIT;
+    write_pop(); // Because end clause is an expression.
+
+    // Copy condition over.
+    for (auto b {condition_start}; b < condition_end; ++b)
+      write_byte(chunks_.top().code[b]);
+
+    const std::size_t finish_jump {write_jump(OP_JUMP_FALSY)};
+    write_pop();
+    write_loop(loop_start);
+
+    patch_jump(loop_jump);
+    write_pop();
+    stmt.else_body->VISIT;
+
+    // To avoid double pop.
+    const std::size_t pop_jump {write_jump(OP_JUMP)};
+
+    patch_jump(finish_jump);
+    write_pop();
+    patch_jump(pop_jump);
+  }
+
   void visit_break_stmt(const Statements::Break& stmt) override {}       // TODO: Not implemented.
   void visit_continue_stmt(const Statements::Continue& stmt) override {} // TODO: Not implemented.
   void visit_return_stmt(const Statements::Return& stmt) override {}     // TODO: Not implemented.
-  void visit_pass_stmt(const Statements::Pass& stmt) override {}         // TODO: Not implemented.
+
+  void visit_pass_stmt(const Statements::Pass& stmt) override {}
 
   // EXPRESSIONS
 
@@ -167,6 +252,7 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   void visit_boolean_expr(const Expressions::Boolean& expr) override { write_byte(expr.value ? OP_TRUE : OP_FALSE); }
   void visit_nil_expr(const Expressions::Nil& expr) override { write_byte(OP_NIL); }
   void visit_char_expr(const Expressions::Char& expr) override { write_constant(char_val(expr.value)); }
+
   void visit_string_expr(const Expressions::String& expr) override {
     Object* obj {heap_add(new_string(expr.value))};
     write_constant(obj_val(obj));
