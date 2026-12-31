@@ -68,7 +68,10 @@ export std::size_t disassemble_instruction(const Chunk& chunk, std::size_t offse
 }
 
 export void disassemble_and_print(const Chunk& chunk) {
-  std::cout << "=== " << chunk.name << " ===\n";
+  #if PRINT_COLORS
+  std::cout << BYTECODE_PRINT_COLOR;
+  #endif
+  std::cout << "=== " << chunk.name << " ===" << CLEAR_FORMAT << '\n';
   for (std::size_t offset {0}; offset < chunk.code.size();)
     offset = disassemble_instruction(chunk, offset);
 }
