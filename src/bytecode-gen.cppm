@@ -147,7 +147,23 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   }
 
   void visit_while_stmt(const Statements::While& stmt) override {
-    // TODO NEXT: add around
+    // It would be simple if it was a while statement. But no, this is a while-else-around statement.
+
+    // (condition)
+    // JUMP_FALSY ═════════════╗
+    // POP                     ║
+    // JUMP ═══════════════╗   ║
+    // (around body)    <══╬═╗ ║
+    // (loop body)      <══╝ ║ ║
+    // (condition again)     ║ ║
+    // JUMP_FALSY ═══╗       ║ ║
+    // POP           ║       ║ ║
+    // LOOP ═════════╬═══════╝ ║
+    // POP           ║      <══╝
+    // (else body)   ║
+    // JUMP ═════════╬══════════╗
+    // POP        <══╝          ║
+    // (whatever's after it) <══╝
 
     // Store start offset and length so we can recreate the condition as a workaround to make while-else viable.
     // It's done as a 'do-while' to avoid evaluating the condition twice, so the condition needs to be duplicated.
@@ -157,8 +173,12 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
 
     const std::size_t loop_jump {write_jump(OP_JUMP_FALSY)};
     write_pop();
+    const std::size_t around_jump {write_jump(OP_JUMP)};
     const std::size_t loop_start {chunks_.top().code.size()};
-    // TODO: Scope for loop and else bodies.
+
+    stmt.around_body->VISIT;
+    patch_jump(around_jump);
+
     stmt.loop_body->VISIT;
 
     // Copy condition over.
@@ -184,12 +204,29 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
   void visit_each_stmt(const Statements::Each& stmt) override {} // TODO: Not implemented.
 
   void visit_for_stmt(const Statements::For& stmt) override {
-    // TODO: Initialize new scope later.
-    // TODO NEXT: Around
+    // This is really just a while loop (ahem, sorry, while-else-around) with an extra begin and end expression.
+    // I guess you could call it a while-else-around-begin-end statement. Or, you know, a "for loop."
 
-    // TODO: If begin is a declaration, make sure the value ends up on the stack.
+    // (beginning expr/stmt)
+    // (condition)
+    // JUMP_FALSY ═════════════╗
+    // POP                     ║
+    // JUMP ═══════════════╗   ║
+    // (around body)    <══╬═╗ ║
+    // (loop body)      <══╝ ║ ║
+    // (end expr)            ║ ║
+    // (condition again)     ║ ║
+    // JUMP_FALSY ═══╗       ║ ║
+    // POP           ║       ║ ║
+    // LOOP ═════════╬═══════╝ ║
+    // POP           ║      <══╝
+    // (else body)   ║
+    // JUMP ═════════╬══════════╗
+    // POP        <══╝          ║
+    // (whatever's after it) <══╝
+
+    // TODO: If begin is a declaration, make sure the value ends up on the stack (in a scope).
     stmt.begin->VISIT;
-    // It really is just a while loop other than this.
 
     const auto condition_start {chunks_.top().code.size()};
     stmt.condition->VISIT;
@@ -197,11 +234,15 @@ export class CodeGenerator : public StmtVisitorVoid, public ExprVisitorVoid {
 
     const std::size_t loop_jump {write_jump(OP_JUMP_FALSY)};
     write_pop();
+    const std::size_t around_jump {write_jump(OP_JUMP)};
     const std::size_t loop_start {chunks_.top().code.size()};
-    // TODO: Scope for loop and else bodies.
+
+    stmt.around_body->VISIT;
+    patch_jump(around_jump);
+
     stmt.loop_body->VISIT;
     stmt.end->VISIT;
-    write_pop(); // Because end clause is an expression.
+    write_pop(); // Because the end clause is an expression.
 
     // Copy condition over.
     for (auto b {condition_start}; b < condition_end; ++b)
