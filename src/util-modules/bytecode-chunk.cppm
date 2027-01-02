@@ -34,8 +34,4 @@ export struct Chunk {
     constants.emplace_back(value);
     return static_cast<int>(constants.size()) - 1;
   }
-
-  void pop_last_instruction() {
-    code.pop_back();
-  }
 };

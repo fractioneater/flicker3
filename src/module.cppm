@@ -186,7 +186,7 @@ struct StandardModule : Module {
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-    return vm.run(generator.move_main_chunk());
+    return vm.run(generator.get_program()->chunk);
   }
 
   StandardModule(AnalyzerHost& host, Analyzer& parent, const std::string& name, std::string src) : Module {host, name, parent}, src {std::move(src)} {}
@@ -219,7 +219,7 @@ struct CoreModule : Module {
 
   bool run() override {
     if (status != MODULE_COMPILED) return false;
-    return vm.run(generator.move_main_chunk());
+    return vm.run(generator.get_program()->chunk);
   }
 
   void compile() {
@@ -252,7 +252,7 @@ struct ReplModule : Module {
 
   private:
   bool run() override {
-    return vm.run(generator.move_main_chunk());
+    return vm.run(generator.get_program()->chunk);
   }
 };
 
@@ -394,14 +394,13 @@ export class ModuleLoader : public AnalyzerHost {
   }
 
   void send_repl_line(const std::string& line) const {
-    if (repl_->run_line(line)) {
-      if (const auto result {repl_->vm.pop_result()}) {
-        #if PRINT_COLORS
-        std::cout << RESULT_COLOR << "= > " << CLEAR_FORMAT << value_to_string(*result) << '\n';
-        #else
-        std::cout << "= > " << value_to_string(*result) << '\n';
-        #endif
-      }
+    if (repl_->run_line(line) && repl_->generator.has_repl_result()) {
+      const auto result {repl_->vm.pop_result()};
+      #if PRINT_COLORS
+      std::cout << RESULT_COLOR << "= > " << CLEAR_FORMAT << value_to_string(result) << '\n';
+      #else
+      std::cout << "= > " << value_to_string(result) << '\n';
+      #endif
     }
   }
 };

@@ -166,7 +166,8 @@
 			"name": "Assignment", "fields": [
 				{"type": "Token*", "name": "op"},
 				{"type": "ExprNode", "name": "target", "move": true},
-				{"type": "ExprNode", "name": "value", "move": true}
+				{"type": "ExprNode", "name": "value", "move": true},
+				{"type": "int", "name": "kind", "mutable-init": "{-1}"}
 			]
 		}, {
 			"name": "Call", "fields": [

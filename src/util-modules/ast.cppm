@@ -866,6 +866,7 @@ export class Expressions::Assignment : public Expr {
   const Token* op {};
   const ExprNode target {};
   const ExprNode value {};
+  mutable int kind {-1};
 };
 
 export class Expressions::Call : public Expr {

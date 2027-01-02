@@ -660,3 +660,34 @@ three unused tags in the rightmost bits of `Value`. Let's see if I can use them 
 ## December 30, 2026
 
 Bytecode generation works for if statements now, and jump instructions are handled correctly in the VM. Should be easy to add loops next.
+
+## January 2, 2027
+
+After a lot of work today, I've implemented local and global variables. They (well, globals) persist across REPL entries and in the Analyzer. It's really neat
+to see this working.
+
+I was starting to doubt the performance benefit of having an analyzer pass, but now I see how I could be getting a little bit of efficiency from not having to
+check everything in the VM—whether globals exist, whether they're mutable, etc.
+
+I'm going back to Crafting Interpreters for this as a way to get the logic of everything back into my head. The implementations of locals and globals are
+essentially the same, but I can do less work (as I mentioned before, there's not as much to check).
+
+And, as a cherry on top, I'm happier with the bytecode generator now. Instead of a stack of bytecode chunks, it stores one per state instance (just like
+Flicker 2's `Compiler`). I can just return the program as an `ObjFunction` at the end.
+
+If you're reading this, I recommend building and testing it out. Look:
+
+```
+~ > var a = 0xff
+  . if a
+  .   print a
+  .   a = 16
+  . else
+  .   print "nope"
+  .
+  . a
+255
+= > 16
+```
+
+It's starting to feel like a programming language.

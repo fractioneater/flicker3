@@ -20,12 +20,14 @@ import std;
 export class VirtualMachine {
   /* Instruction pointer. The current bytecode instruction being read. */
   std::uint8_t* ip_ {};
-  /* The runtime's values; only the top should be accessed generally. */
+  /* The runtime's values; only the top should be accessed generally, but for some exceptions it has to be a vector instead of std::stack. */
   std::vector<Value> stack_ {};
   /* Allocated memory for objects. */
   std::vector<Obj> heap_ {};
   /* Current chunk being run. TODO LATER: Use CallFrame instead. */
   Chunk* current_ {};
+  /* Global variables. Not cleared between REPL lines. */
+  std::unordered_map<std::string, Value> globals_ {};
 
   // Helpers
 
@@ -47,14 +49,24 @@ export class VirtualMachine {
 
   // Shortcuts
 
+  /**
+   * Add a value to the top of the stack.
+   * @param value Value to add to the stack
+   */
   void push(Value value) {
     stack_.emplace_back(value);
   }
 
+  /**
+   * @return Topmost stack value (without popping it)
+   */
   [[nodiscard]] Value top() const {
     return stack_.back();
   }
 
+  /**
+   * @return Topmost stack value (pops it as well)
+   */
   [[nodiscard]] Value pop() {
     if (stack_.empty()) throw std::runtime_error("pop() attempted with empty stack");
     const Value ret {stack_.back()};
@@ -62,24 +74,29 @@ export class VirtualMachine {
     return ret;
   }
 
+  /**
+   * Pops the topmost stack value.
+   */
   void pop_unused() {
     if (stack_.empty()) throw std::runtime_error("pop() attempted with empty stack");
     stack_.pop_back();
   }
 
-  Value read_constant() {
-    const auto first {*ip_++};
-    if ((first & 0x80) == 0) return current_->constants[first];
-    return current_->constants[((first & 0x7f) << 8) | *ip_++];
-  }
+  inline std::uint8_t read_byte() { return *ip_++; }
 
   std::uint16_t read_short() {
     ip_ += 2;
     return (static_cast<std::uint16_t>(ip_[-2]) << 8) | static_cast<std::uint16_t>(ip_[-1]);
   }
 
+  Value read_constant() {
+    const auto first {read_byte()};
+    if ((first & 0x80) == 0) return current_->constants[first];
+    return current_->constants[((first & 0x7f) << 8) | read_byte()];
+  }
+
   void execute() {
-    switch (static_cast<OpCode>(*ip_++)) {
+    switch (static_cast<OpCode>(read_byte())) {
       case OP_CONSTANT:
         push(read_constant());
         break;
@@ -98,6 +115,33 @@ export class VirtualMachine {
       case OP_DUP:
         push(stack_.back());
         break;
+      case OP_GET_LOCAL: {
+        const std::uint8_t slot {read_byte()};
+        push(stack_[slot]);
+        break;
+      }
+      case OP_SET_LOCAL: {
+        const std::uint8_t slot {read_byte()};
+        stack_[slot] = top();
+        break;
+      }
+      case OP_GET_GLOBAL: {
+        auto& obj {as_obj(read_constant())->data};
+        const auto name {std::get_if<ObjString>(&obj)};
+        if (name == nullptr) throw std::runtime_error {"nullptr or non-string global name"};
+        push(globals_.at(name->str));
+        break;
+      }
+      case OP_SET_GLOBAL: {
+        // This handles assignment and declaration. The analyzer knows (even in a REPL) whether it's already declared and whether it's mutable,
+        // and won't let it get to this point if the code is attempting something illegal.
+        // The one difference is that assignment doesn't pop whereas declaration does. It's simple enough to add an OP_POP after declaration.
+        auto& obj {as_obj(read_constant())->data};
+        const auto name {std::get_if<ObjString>(&obj)};
+        if (name == nullptr) throw std::runtime_error {"nullptr or non-string global name"};
+        globals_[name->str] = top();
+        break;
+      }
       case OP_JUMP: {
         const auto offset {read_short()};
         ip_ += offset;
@@ -159,7 +203,8 @@ export class VirtualMachine {
   }
 
   public:
-  bool run(Chunk chunk) {
+  bool run(Chunk& chunk) {
+    stack_.clear();
     current_ = &chunk;
     ip_      = chunk.code.data();
     const auto* end {chunk.code.data() + chunk.code.size()};
@@ -178,8 +223,5 @@ export class VirtualMachine {
 
   std::vector<Obj>& heap_ref() { return heap_; }
 
-  std::optional<Value> pop_result() {
-    if (stack_.empty()) return std::nullopt;
-    return pop();
-  }
+  Value pop_result() { return pop(); }
 };

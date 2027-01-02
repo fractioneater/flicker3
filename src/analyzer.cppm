@@ -883,6 +883,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
     // The only valid assignment targets are variables, subscripts, and members.
     // If super and this are used, it has to be with subscript or member.
     if (const auto var {std::dynamic_pointer_cast<Expressions::Variable>(expr.target)}) {
+      expr.kind = 0;
       const std::string name {var->start_token->src_string};
       const auto obj {find_object(name)};
 
@@ -903,6 +904,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         report_error("Reassignment cannot change the type of a variable", expr.op);
       }
     } else if (const auto subscript {std::dynamic_pointer_cast<Expressions::Subscript>(expr.target)}) {
+      expr.kind = 1;
       // Make sure the object has a type.
       const TypeId base_type {subscript->object->type};
       if (!base_type) return;
@@ -919,6 +921,7 @@ export class Analyzer : public StmtVisitorVoid, public ExprVisitorVoid, Searchab
         check_call("Subscript assignment", get_fn.value(), arg_types, expr.op);
       }
     } else if (const auto member {std::dynamic_pointer_cast<Expressions::Member>(expr.target)}) {
+      expr.kind = 2;
       // TODO.
     } else {
       const Diagnostic context {"Did you mean to use '=='?", Diagnostic::NOTE, nullptr};
